@@ -7,7 +7,9 @@ models:
       - name: event_id
         description: "{{ doc('event_id') }}"
         data_tests:
-          - unique
+          - event_id_shared_as_midgard_does:
+              arguments:
+                shared_by: [correction]
           - not_null
       - name: block_height
         description: "{{ doc('block_height') }}"
@@ -48,12 +50,21 @@ models:
       - name: memo
         description: "{{ doc('memo') }}"
   - name: events__contract_events
-    description: "One row per CosmWasm contract event (`wasm-*`)."
+    description: >-
+      One row per CosmWasm contract message (execute, instantiate, instantiate2, migrate, sudo,
+      update_admin, store_code, and the scheduled executions THORNode runs at the end of a block),
+      from Midgard's `wasm_contracts_msg`, failed messages included (`is_success`). This differs from
+      Dune's `core_wasm_contracts_events`, which has one row per `wasm-*` event a contract emits, with
+      the event type and its attributes as columns. Here those events are inside `tx_events`, with the
+      rest of the transaction's events, and one message can emit many of them, or none if it failed.
+      The messages of one transaction share its `event_id`, the way Midgard numbers messages.
     columns:
       - name: event_id
-        description: "{{ doc('event_id') }}"
+        description: "{{ doc('event_id') }} Shared by the messages of one transaction."
         data_tests:
-          - unique
+          - event_id_shared_as_midgard_does:
+              arguments:
+                shared_by: [message]
           - not_null
       - name: block_height
         description: "{{ doc('block_height') }}"
@@ -61,18 +72,31 @@ models:
         description: "{{ doc('block_time') }}"
       - name: tx_id
         description: "{{ doc('tx_id') }}"
+      - name: msg_type
+        description: "Kind of message: `execute`, `instantiate`, `instantiate2`, `migrate`, `sudo`, `update_admin`, `store_code` or `scheduled_execution`."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [execute, instantiate, instantiate2, migrate, sudo, update_admin, store_code, scheduled_execution]
       - name: contract_address
-        description: "Contract that emitted the event."
-      - name: contract_type
-        description: "Event type, without the `wasm-` prefix."
+        description: "Contract the message is for. Empty for `instantiate`, `instantiate2` and `store_code`, where the address is assigned by the chain: see `events__contract_instantiations`."
       - name: sender_address
-        description: "Address that called the contract."
-      - name: attributes
-        description: "Event attributes (JSON)."
+        description: "Address that sent the message."
       - name: msg
         description: "Message the contract was called with (JSON)."
       - name: funds
-        description: "Funds sent with the call."
+        description: "Funds sent with the message, as THORNode writes them, e.g. `1203275643rune`."
+      - name: memo
+        description: "{{ doc('memo') }}"
+      - name: code
+        description: "Result code of the transaction: 0 when it succeeded."
+      - name: is_success
+        description: "Whether the transaction succeeded (`code` = 0)."
+      - name: error_log
+        description: "THORNode's error message when the transaction failed."
+      - name: tx_events
+        description: "Events of the transaction (JSON array of `type` and `attributes`), including the `wasm-*` events contracts emitted."
   - name: events__contract_instantiations
     description: "One row per `instantiate` event: a CosmWasm contract instantiated."
     columns:
@@ -167,7 +191,9 @@ models:
       - name: event_id
         description: "{{ doc('event_id') }}"
         data_tests:
-          - unique
+          - event_id_shared_as_midgard_does:
+              arguments:
+                shared_by: [message]
           - not_null
       - name: block_height
         description: "{{ doc('block_height') }}"
@@ -291,7 +317,9 @@ models:
       - name: event_id
         description: "{{ doc('event_id') }}"
         data_tests:
-          - unique
+          - event_id_shared_as_midgard_does:
+              arguments:
+                shared_by: [correction]
           - not_null
       - name: block_height
         description: "{{ doc('block_height') }}"
@@ -609,7 +637,9 @@ models:
       - name: event_id
         description: "{{ doc('event_id') }}"
         data_tests:
-          - unique
+          - event_id_shared_as_midgard_does:
+              arguments:
+                shared_by: [correction]
           - not_null
       - name: block_height
         description: "{{ doc('block_height') }}"
@@ -940,7 +970,9 @@ models:
       - name: event_id
         description: "{{ doc('event_id') }}"
         data_tests:
-          - unique
+          - event_id_shared_as_midgard_does:
+              arguments:
+                shared_by: [message]
           - not_null
       - name: block_height
         description: "{{ doc('block_height') }}"
@@ -1059,7 +1091,9 @@ models:
       - name: event_id
         description: "{{ doc('event_id') }}"
         data_tests:
-          - unique
+          - event_id_shared_as_midgard_does:
+              arguments:
+                shared_by: [correction]
           - not_null
       - name: block_height
         description: "{{ doc('block_height') }}"
@@ -1237,7 +1271,9 @@ models:
       - name: event_id
         description: "{{ doc('event_id') }}"
         data_tests:
-          - unique
+          - event_id_shared_as_midgard_does:
+              arguments:
+                shared_by: [correction]
           - not_null
       - name: block_height
         description: "{{ doc('block_height') }}"
@@ -1321,7 +1357,9 @@ models:
       - name: event_id
         description: "{{ doc('event_id') }}"
         data_tests:
-          - unique
+          - event_id_shared_as_midgard_does:
+              arguments:
+                shared_by: [coin, scheduled]
           - not_null
       - name: block_height
         description: "{{ doc('block_height') }}"

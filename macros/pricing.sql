@@ -132,3 +132,20 @@
     where day >= date '{{ start_day }}'
     {%- endif %}
 {%- endmacro %}
+
+{#- Derived asset pools (THOR.BTC, THOR.TOR and the like): virtual pools that THORNode prices from their
+    layer-1 anchor pools every block. They never hold liquidity and Midgard does not track their depths:
+    its block_pool_depths rows for them drift far below zero, and its own API leaves them out. THORChain's
+    own tokens with real pools (THOR.TCY, THOR.RUJI) also start with THOR., so a derived pool is told
+    apart as a THOR. pool that has never had liquidity added. -#}
+{% macro derived_pools() -%}
+    (
+        select asset as pool
+        from {{ source('midgard', 'pool_events') }}
+        where asset like 'THOR.%'
+        except
+        select pool
+        from {{ source('midgard', 'stake_events') }}
+        where pool like 'THOR.%'
+    )
+{%- endmacro %}

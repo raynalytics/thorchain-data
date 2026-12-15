@@ -213,11 +213,10 @@ combined as (
                     when streaming_results.deposit_amount_e8 > streaming_results.in_amount_e8 then 'partly_refunded'
                     else 'completed'
                 end
-            when swap_ends.first_event_id < (select event_id from first_streaming_result) then
-                case
-                    when swap_ends.last_streaming_count >= swap_ends.streaming_quantity then 'completed'
-                    else 'partly_refunded'
-                end
+            -- THORNode reports results only for swaps of more than one sub-swap; one that has carried out
+            -- all its sub-swaps is done (most swaps since 2023 are 'streaming' with a quantity of 1).
+            when swap_ends.last_streaming_count >= swap_ends.streaming_quantity then 'completed'
+            when swap_ends.first_event_id < (select event_id from first_streaming_result) then 'partly_refunded'
             else 'in_progress'
         end as status,
         transaction_legs.leg_count,

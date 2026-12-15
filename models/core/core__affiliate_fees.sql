@@ -2,8 +2,14 @@
     materialized='incremental',
     unique_key='tx_id',
     incremental_strategy='delete+insert',
-    indexes=[{'columns': ['tx_id']}, {'columns': ['block_height']}, {'columns': ['day']}]
+    indexes=[{'columns': ['tx_id']}, {'columns': ['block_height']}, {'columns': ['day']}],
+    pre_hook="set enable_nestloop = off",
+    post_hook="reset enable_nestloop"
 ) }}
+
+{#- Without nested loops: the planner expects a handful of RUNE and synth swaps paying a memo affiliate,
+    where a full build has about a million (2021 to 2024), and its nested loops over their transfers
+    never finished. Hash and merge joins read those transfers once. -#}
 
 {%- if is_incremental() %}
 {%- set last_block = high_water_block() %}
@@ -198,50 +204,90 @@ transfers as (
     )) }}
 ),
 
-native_deposits as (
-    select distinct on (swaps.tx_id)
+-- Each swap's blocks where its deposit can be: the swap's first block and the 10 before. Joining on
+-- the block keeps the join selective for addresses that swapped many times.
+native_deposit_blocks as materialized (
+    select
+        swaps.*,
+        heights.block_height as deposit_block_height
+    from native_swaps as swaps
+    cross join lateral generate_series(swaps.swap_block_height - 10, swaps.swap_block_height) as heights (block_height)
+),
+
+-- Every deposit that fits a swap. A user can send identical swaps a few blocks apart, and then each of
+-- their deposits fits each of the swaps.
+native_deposit_candidates as materialized (
+    select
         swaps.tx_id,
+        swaps.swap_block_height,
         swaps.from_asset,
+        swaps.to_address as payer_address,
         deposits.event_id,
         deposits.block_height,
         deposits.amount_e8 as gross_amount_e8,
         floor(deposits.amount_e8 * swaps.total_fee_bps / 10000) as fee_due_e8
-    from native_swaps as swaps
+    from native_deposit_blocks as swaps
     inner join transfers as deposits
         on deposits.from_address = swaps.from_address
         and deposits.to_address = swaps.to_address
         and deposits.asset = swaps.from_asset
-        and deposits.block_height between swaps.swap_block_height - 10 and swaps.swap_block_height
+        and deposits.block_height = swaps.deposit_block_height
     where case
         when swaps.is_streaming
             then deposits.amount_e8 - floor(deposits.amount_e8 * swaps.total_fee_bps / 10000) >= swaps.from_amount_e8 - 1
         else abs(deposits.amount_e8 - floor(deposits.amount_e8 * swaps.total_fee_bps / 10000) - swaps.from_amount_e8) <= 1
     end
-    order by swaps.tx_id, deposits.event_id desc
 ),
 
+-- Each swap takes its latest fitting deposit. Transfers carry no transaction hash, so identical swaps a
+-- few blocks apart cannot be told apart: where several took the same deposit, only the swap closest
+-- after it keeps it, and the others get no payment (their fee is estimated). A payment is never
+-- counted twice.
+native_deposits as materialized (
+    select distinct on (event_id)
+        tx_id,
+        from_asset,
+        payer_address,
+        event_id,
+        block_height,
+        gross_amount_e8,
+        fee_due_e8
+    from (
+        select distinct on (tx_id) *
+        from native_deposit_candidates
+        order by tx_id, event_id desc
+    ) as latest
+    order by event_id, swap_block_height - block_height, tx_id
+),
+
+-- The payment is in the deposit's own transaction (same block, same transaction index), from the
+-- address the swap was sent to. Matched only once each deposit is known: the payer is nearly always
+-- the same module address, so matching on it alone would pair every payment with every swap.
 native_payments as (
-    select distinct on (deposits.tx_id)
-        deposits.tx_id,
-        payments.event_id,
-        payments.block_height,
-        payments.block_time,
-        deposits.gross_amount_e8,
-        deposits.fee_due_e8 as fee_amount_e8,
-        payments.amount_e8 as affiliate_fee_e8,
-        payments.amount * prices.rune_price_usd as affiliate_fee_usd
-    from native_deposits as deposits
-    inner join native_swaps as swaps
-        on swaps.tx_id = deposits.tx_id
-    inner join transfers as payments
-        on payments.block_height = deposits.block_height
-        and payments.event_id / 10000 = deposits.event_id / 10000
-        and payments.from_address = swaps.to_address
-        and payments.asset = deposits.from_asset
-        and payments.amount_e8 between 1 and deposits.fee_due_e8 + 1
-    left join {{ ref('core__rune_price') }} as prices
-        on prices.block_height = payments.block_height
-    order by deposits.tx_id, payments.amount_e8 desc
+    -- One swap per payment, as for deposits.
+    select distinct on (event_id) *
+    from (
+        select distinct on (deposits.tx_id)
+            deposits.tx_id,
+            payments.event_id,
+            payments.block_height,
+            payments.block_time,
+            deposits.gross_amount_e8,
+            deposits.fee_due_e8 as fee_amount_e8,
+            payments.amount_e8 as affiliate_fee_e8,
+            payments.amount * prices.rune_price_usd as affiliate_fee_usd
+        from native_deposits as deposits
+        inner join transfers as payments
+            on payments.block_height = deposits.block_height
+            and payments.event_id / 10000 = deposits.event_id / 10000
+            and payments.from_address = deposits.payer_address
+            and payments.asset = deposits.from_asset
+            and payments.amount_e8 between 1 and deposits.fee_due_e8 + 1
+        left join {{ ref('core__rune_price') }} as prices
+            on prices.block_height = payments.block_height
+        order by deposits.tx_id, payments.amount_e8 desc
+    ) as per_deposit
+    order by event_id, tx_id
 ),
 
 -- Synth payments are valued in RUNE at their pool's price in the block.
