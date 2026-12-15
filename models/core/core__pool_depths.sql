@@ -23,6 +23,8 @@ inner join {{ source('midgard', 'block_log') }} as blocks
     on blocks.timestamp = depths.block_timestamp
 left join {{ ref('core__rune_price') }} as prices
     on prices.block_height = blocks.height
+-- Derived pools are left out: Midgard's depths for them are not real (see derived_pools).
+where depths.pool not in {{ derived_pools() }}
 {%- if is_incremental() %}
-where depths.block_timestamp > {{ block_timestamp_ns(high_water_block()) }}
+    and depths.block_timestamp > {{ block_timestamp_ns(high_water_block()) }}
 {%- endif %}

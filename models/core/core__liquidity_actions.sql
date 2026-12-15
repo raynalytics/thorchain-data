@@ -2,7 +2,7 @@
     materialized='incremental',
     unique_key='event_id',
     incremental_strategy='delete+insert',
-    indexes=[{'columns': ['event_id'], 'unique': true}, {'columns': ['block_height']}, {'columns': ['day']}]
+    indexes=[{'columns': ['event_id']}, {'columns': ['block_height']}, {'columns': ['day']}]
 ) }}
 
 {%- if is_incremental() %}

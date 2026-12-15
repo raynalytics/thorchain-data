@@ -128,7 +128,9 @@ models:
       - name: event_id
         description: "{{ doc('event_id') }}"
         data_tests:
-          - unique
+          - event_id_shared_as_midgard_does:
+              arguments:
+                shared_by: [correction]
           - not_null
       - name: block_height
         description: "{{ doc('block_height') }}"
@@ -201,7 +203,14 @@ models:
       - name: active_node_change
         description: "+1 when the node became Active, -1 when it stopped being Active, otherwise 0."
   - name: core__pool_depths
-    description: "One row per pool per block in which the pool's depths changed: the depths at the end of that block."
+    description: >-
+      One row per pool per block in which the pool's depths changed: the depths at the end of that block.
+      Derived asset pools (THOR.BTC, THOR.TOR and the like) are left out: they are virtual, never hold
+      liquidity, and Midgard does not track their depths (it leaves them out of its own API too).
+      THORChain's own tokens with real pools, such as THOR.TCY and THOR.RUJI, are kept. Depths are as
+      Midgard records them, which leaves a few small negative values in two dead pools: BNB.BNB after
+      BNB Beacon Chain was delisted in March 2024 (gas events kept moving the emptied pool, to at most
+      -0.21 BNB) and the Terra pools after the June 2022 collapse. The not-negative tests leave out only these.
     data_tests:
       - unique_key:
           arguments:
@@ -224,27 +233,37 @@ models:
       - name: asset_depth_e8
         description: "`asset_depth` as a raw chain integer (1e-8 units)."
         data_tests:
-          - not_negative
+          - not_negative:
+              config:
+                where: "not (pool = 'BNB.BNB' and day >= '2024-03-26') and not (pool like 'TERRA.%' and day >= '2022-06-16')"
       - name: rune_depth
         description: "RUNE held by the pool, real units."
       - name: rune_depth_e8
         description: "`rune_depth` as a raw chain integer (1e-8 units)."
         data_tests:
-          - not_negative
+          - not_negative:
+              config:
+                where: "not (pool = 'BNB.BNB' and day >= '2024-03-26') and not (pool like 'TERRA.%' and day >= '2022-06-16')"
       - name: synth_depth
         description: "Synths of the pool's asset in circulation, real units."
       - name: synth_depth_e8
         description: "`synth_depth` as a raw chain integer (1e-8 units)."
         data_tests:
-          - not_negative
+          - not_negative:
+              config:
+                where: "not (pool = 'BNB.BNB' and day >= '2024-03-26') and not (pool like 'TERRA.%' and day >= '2022-06-16')"
       - name: asset_price
         description: "{{ doc('asset_price') }}"
         data_tests:
-          - not_negative
+          - not_negative:
+              config:
+                where: "not (pool = 'BNB.BNB' and day >= '2024-03-26') and not (pool like 'TERRA.%' and day >= '2022-06-16')"
       - name: asset_price_usd
         description: "{{ doc('asset_price_usd') }}"
         data_tests:
-          - not_negative
+          - not_negative:
+              config:
+                where: "not (pool = 'BNB.BNB' and day >= '2024-03-26') and not (pool like 'TERRA.%' and day >= '2022-06-16')"
   - name: core__rune_price
     description: "One row per block: RUNE's USD price at that block."
     columns:
@@ -269,7 +288,9 @@ models:
       - name: event_id
         description: "{{ doc('event_id') }}"
         data_tests:
-          - unique
+          - event_id_shared_as_midgard_does:
+              arguments:
+                shared_by: [correction]
           - not_null
       - name: block_height
         description: "{{ doc('block_height') }}"
@@ -341,7 +362,10 @@ models:
       - name: streaming_quantity
         description: "For streaming swaps, the number of sub-swaps planned."
       - name: asset_price_usd
-        description: "{{ doc('asset_price_usd') }}"
+        description: >-
+          {{ doc('asset_price_usd') }} For a derived asset pool (THOR.BTC, THOR.TOR and the like), which has
+          no depths, the price the leg itself implies: its RUNE side (RUNE paid in less the liquidity fee,
+          or RUNE paid out plus the fee) divided by its asset amount.
       - name: rune_price_usd
         description: "{{ doc('rune_price_usd') }}"
       - name: tx_type
@@ -439,7 +463,7 @@ models:
         data_tests:
           - not_negative
       - name: status
-        description: "`completed`: every sub-swap was carried out and the whole input swapped (always, for a swap that is not streaming). `partly_refunded`: a streaming swap that finished with part of the input not swapped (failed sub-swaps), which was refunded. `in_progress`: a streaming swap with no result from THORNode yet. Taken from THORNode's `streaming_swap` result; streaming swaps from before THORNode reported results (v1.117) count as completed when their last leg was the last planned sub-swap, otherwise as partly refunded."
+        description: "`completed`: every sub-swap was carried out and the whole input swapped (always, for a swap that is not streaming). `partly_refunded`: a streaming swap that finished with part of the input not swapped (failed sub-swaps), which was refunded. `in_progress`: a streaming swap with sub-swaps still to come and no result from THORNode yet. Taken from THORNode's `streaming_swap` result, which it reports only for swaps of more than one sub-swap; a swap without one counts as completed when its last leg was the last planned sub-swap (most swaps since 2023 are streaming swaps of 1 sub-swap), and otherwise, before THORNode reported results (v1.117), as partly refunded."
         data_tests:
           - not_null
           - accepted_values:

@@ -3,7 +3,7 @@
     unique_key='event_id',
     incremental_strategy='delete+insert',
     indexes=[
-        {'columns': ['event_id'], 'unique': true},
+        {'columns': ['event_id']},
         {'columns': ['tx_id']},
         {'columns': ['block_height']},
         {'columns': ['day']}
@@ -36,18 +36,32 @@ touched_transactions as (
 
 asset_prices as {{ asset_prices_as_of('new_legs') }},
 
+derived_pools as (select pool from {{ derived_pools() }} as pools),
+
 priced as (
     select
         new_legs.*,
         prices.rune_price_usd,
-        asset_prices.asset_price,
-        asset_prices.asset_price * prices.rune_price_usd as asset_price_usd
+        implied.asset_price,
+        implied.asset_price * prices.rune_price_usd as asset_price_usd
     from new_legs
     left join {{ ref('core__rune_price') }} as prices
         on prices.block_height = new_legs.block_height
     left join asset_prices
         on asset_prices.pool = new_legs.pool
         and asset_prices.block_height = new_legs.block_height
+    left join derived_pools
+        on derived_pools.pool = new_legs.pool
+    -- A derived pool has no depths to price it, so its asset is valued at the RUNE side of the leg
+    -- itself: the RUNE paid in less the liquidity fee, or the RUNE paid out plus the fee.
+    cross join lateral (
+        select case
+            when derived_pools.pool is null then asset_prices.asset_price
+            when new_legs.from_asset = 'THOR.RUNE'
+                then (new_legs.from_amount_e8 - new_legs.liquidity_fee_e8)::numeric / nullif(new_legs.to_amount_e8, 0)
+            else (new_legs.to_amount_e8 + new_legs.liquidity_fee_e8)::numeric / nullif(new_legs.from_amount_e8, 0)
+        end as asset_price
+    ) as implied
 ),
 
 valued_new as (
@@ -231,16 +245,25 @@ memo_fee_legs as (
     where candidate_rank = 1
 ),
 
+-- Joined rather than tested with `in (...)`: Postgres does not hash those subqueries here, and ran each one
+-- again for every leg.
+fee_legs as (
+    select event_id from event_fee_legs
+    union
+    select event_id from memo_fee_legs
+),
+
 classified as (
     select
-        *,
+        valued.*,
         case
-            when is_internal then 'internal'
-            when event_id in (select event_id from event_fee_legs) then 'affiliate_fee'
-            when event_id in (select event_id from memo_fee_legs) then 'affiliate_fee'
+            when valued.is_internal then 'internal'
+            when fee_legs.event_id is not null then 'affiliate_fee'
             else 'user'
         end as leg_type
     from valued
+    left join fee_legs
+        on fee_legs.event_id = valued.event_id
 )
 
 select

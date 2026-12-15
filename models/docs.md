@@ -21,7 +21,7 @@ Conventions used in every table:
 {% enddocs %}
 
 {% docs event_id %}
-Midgard's identifier for the event: block height × 10¹⁰ plus the event's position in the block. Orders events within the chain.
+Midgard's identifier for the event: block height × 10¹⁰ plus the event's position in the block. Orders events within the chain. It is not always unique to a row: the messages of a transaction with several messages share the transaction's id, the events Midgard adds itself to correct old THORNode bugs share one id at the end of their block, a transfer of several coins has one row per coin under one id, and the transfers of a scheduled contract execution at the end of a block share the execution's id.
 {% enddocs %}
 
 {% docs block_height %}

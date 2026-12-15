@@ -69,7 +69,7 @@ sources:
       - name: tss_keygen_success_events
       - name: update_node_account_status_events
       - name: validator_request_leave_events
-      - name: wasm_contracts_events
+      - name: wasm_contracts_msg
       - name: withdraw_events
   - name: midgard_agg
     description: Aggregates Midgard builds for its own API. Used to check that the clean tables agree with Midgard, and for liquidity provider counts, which Midgard keeps as running state.
