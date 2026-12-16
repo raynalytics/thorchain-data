@@ -6,7 +6,8 @@
         {'columns': ['tx_id'], 'unique': true},
         {'columns': ['day']},
         {'columns': ['end_block_height']},
-        {'columns': ['status']}
+        {'columns': ['status']},
+        {'columns': ['memo_affiliates'], 'type': 'gin'}
     ]
 ) }}
 
@@ -278,6 +279,23 @@ select
     round(user_liquidity_fee_e8 * 10000.0 / nullif(input_value_e8, 0), 2) as liquidity_fee_bps,
     affiliates[1] as affiliate,
     affiliates,
+    -- Every affiliate code in the memo with its basis points, 0-fee codes included (a THORName or address
+    -- each; fields 5 and 6 of a swap memo, split on '/'). affiliates lists only the paid ones once fee
+    -- events exist, so codes with 0 bps (often a wallet or interface that takes no fee) are only here.
+    (
+        select jsonb_agg(
+            jsonb_build_object(
+                'affiliate', codes.affiliate,
+                'bps', case when codes.bps ~ '^[0-9]{1,5}$' then codes.bps::int end
+            )
+            order by codes.position
+        )
+        from unnest(
+            string_to_array({{ swap_memo_field('memo', 5) }}, '/'),
+            string_to_array({{ swap_memo_field('memo', 6) }}, '/')
+        ) with ordinality as codes (affiliate, bps, position)
+        where codes.affiliate <> ''
+    ) as memo_affiliates,
     affiliate_fee_bps,
     {{ units('affiliate_fee_e8') }} as affiliate_fee,
     affiliate_fee_e8,

@@ -1,1 +1,1 @@
-{{ events__bonds_sql(source('midgard', 'bond_events')) }}
+{{ events__bonds_sql(bond_events_with_recovered()) }}
