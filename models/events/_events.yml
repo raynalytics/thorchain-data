@@ -2,7 +2,7 @@ version: 2
 
 models:
   - name: events__bonds
-    description: "One row per `bond` event: RUNE bonded to, rewarded to, returned from or charged to a node."
+    description: "One row per `bond` event: RUNE bonded to, rewarded to, returned from or charged to a node. Includes the bond events of scheduled contract executions, which Midgard drops (`is_recovered`)."
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -49,6 +49,8 @@ models:
         description: "{{ doc('tx_type') }}"
       - name: memo
         description: "{{ doc('memo') }}"
+      - name: is_recovered
+        description: "True for the events THORNode emitted inside a scheduled contract execution, which Midgard does not record: recovered from the execution's events (`events__scheduled_execution_events`). Their `event_id` is the execution's end-of-block id."
   - name: events__contract_events
     config:
       # Its tests scan the whole table: they run in the daily checks, not in hourly runs.
@@ -248,12 +250,14 @@ models:
       - name: tx_count
         description: "Number of outbound transactions covered."
   - name: events__limit_swaps
-    description: "One row per `limit_swap` event: a limit order placed in the swap queue."
+    description: "One row per `limit_swap` event: a limit order placed in the swap queue. Includes the limit swap events of scheduled contract executions, which Midgard drops (`is_recovered`); those carry no addresses or memo, and their assets are written as THORNode wrote them (e.g. `ETH-USDC-0X…`)."
     columns:
       - name: event_id
-        description: "{{ doc('event_id') }}"
+        description: "{{ doc('event_id') }} Two limit swaps of one scheduled contract execution share its id."
         data_tests:
-          - unique
+          - event_id_shared_as_midgard_does:
+              arguments:
+                shared_by: [scheduled]
           - not_null
       - name: block_height
         description: "{{ doc('block_height') }}"
@@ -279,6 +283,8 @@ models:
         description: "`to_amount` as a raw chain integer (1e-8 units)."
       - name: memo
         description: "{{ doc('memo') }}"
+      - name: is_recovered
+        description: "True for the events THORNode emitted inside a scheduled contract execution, which Midgard does not record: recovered from the execution's events (`events__scheduled_execution_events`). Their `event_id` is the execution's end-of-block id."
   - name: events__liquidity_adds
     description: "One row per `add_liquidity` event: liquidity added to a pool."
     columns:
@@ -795,7 +801,7 @@ models:
       - name: memo
         description: "{{ doc('memo') }}"
   - name: events__reserve_contributions
-    description: "One row per `reserve` event: funds sent to the Reserve."
+    description: "One row per `reserve` event: funds sent to the Reserve. Includes the reserve events of scheduled contract executions, which Midgard drops (`is_recovered`): 9,104 from 2026-05-12 to 08-26, a contract sending about 5.7 RUNE every 10 minutes."
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -830,6 +836,8 @@ models:
         description: "{{ doc('tx_type') }}"
       - name: memo
         description: "{{ doc('memo') }}"
+      - name: is_recovered
+        description: "True for the events THORNode emitted inside a scheduled contract execution, which Midgard does not record: recovered from the execution's events (`events__scheduled_execution_events`). Their `event_id` is the execution's end-of-block id."
   - name: events__rewards
     config:
       # Its tests scan the whole table: they run in the daily checks, not in hourly runs.
@@ -993,6 +1001,30 @@ models:
         description: "{{ doc('asset_address') }}"
       - name: rune_address
         description: "{{ doc('rune_address') }}"
+  - name: events__scheduled_execution_events
+    description: >-
+      One row per THORChain event that THORNode emitted inside a scheduled contract execution (run at the end of a
+      block since 2026-05-12) and Midgard does not record: Midgard records only the transfers inside an execution,
+      but keeps the execution's full event list in `wasm_contracts_msg.events`. Only the types Midgard has a table for
+      that occur there: `reserve`, `limit_swap` and `bond`. The event views `reserve_contributions`, `limit_swaps` and
+      `bonds` include these rows (`is_recovered`).
+    columns:
+      - name: event_id
+        description: "The scheduled execution's `event_id` (an end-of-block id), shared by every event of the execution."
+        data_tests:
+          - not_null
+      - name: block_timestamp
+        description: "Midgard's block timestamp (nanoseconds)."
+      - name: event_type
+        description: "`reserve`, `limit_swap` or `bond`."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [reserve, limit_swap, bond]
+      - name: event_index
+        description: "Position of the event in the execution's event list."
+      - name: attrs
+        description: "The event's attributes as THORNode emitted them (JSON object of key and value)."
   - name: events__sends
     description: "One row per THORChain send transaction (`MsgSend`)."
     columns:

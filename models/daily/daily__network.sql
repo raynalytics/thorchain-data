@@ -83,8 +83,8 @@ bond_changes as (
         (block_time at time zone 'UTC')::date as day,
         sum(bond_change_e8) as bond_change_e8
     {%- if is_incremental() %}
-    from ({{ events__bonds_sql(midgard_rows(
-        'bond_events', 'block_timestamp >= ' ~ day_start_ns("date '" ~ start_day ~ "'")
+    from ({{ events__bonds_sql(bond_events_with_recovered(
+        'block_timestamp >= ' ~ day_start_ns("date '" ~ start_day ~ "'")
     )) }}) as bonds
     {%- else %}
     from {{ ref('events__bonds') }}

@@ -459,6 +459,14 @@ models:
         description: "First affiliate of the swap."
       - name: affiliates
         description: "All affiliates of the swap, in order (from affiliate fee events where present, otherwise from the memo)."
+      - name: memo_affiliates
+        description: >-
+          Every affiliate code in the swap's memo with its basis points, in memo order, 0-fee codes included: a JSON
+          array of `{"affiliate": code, "bps": n}` (fields 5 and 6 of the memo; `bps` is null where the memo gives
+          none). `affiliates` lists only the affiliates that were paid once fee events exist, so codes with 0 bps
+          (often a wallet or interface that takes no fee) appear only here. Swaps with a 0-fee code:
+          `memo_affiliates @> '[{"bps": 0}]'`; swaps naming a given code: `memo_affiliates @> '[{"affiliate": "-_"}]'`.
+          Null when the memo is not a swap memo or names no affiliate.
       - name: affiliate_fee_bps
         description: "Total affiliate fee rate, in basis points."
       - name: affiliate_fee

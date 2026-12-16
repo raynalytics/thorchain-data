@@ -187,6 +187,41 @@ select
     node_addr as node_address,
     signer_addr as signer_address,
     _tx_type as tx_type,
-    memo
+    memo,
+    is_recovered
 from bond_events
+{%- endmacro %}
+
+{#- Midgard's bond_events (or the rows of it matching `condition`, on block_timestamp) together with the bond
+    events recovered from scheduled contract executions (events__scheduled_execution_events), in
+    bond_events' columns plus is_recovered. For events__bonds_sql. -#}
+{% macro bond_events_with_recovered(condition='true') -%}
+    (
+        select
+            tx, chain, from_addr, to_addr, asset, asset_e8, memo, bond_type, e8, bond_addr, node_addr, signer_addr,
+            _tx_type, event_id, block_timestamp, false as is_recovered
+        from {{ source('midgard', 'bond_events') }}
+        where {{ condition }}
+
+        union all
+
+        select
+            attrs->>'id', attrs->>'chain', attrs->>'from', attrs->>'to',
+            split_part(attrs->>'coin', ' ', 2), nullif(split_part(attrs->>'coin', ' ', 1), '')::bigint,
+            attrs->>'memo', attrs->>'bond_type', (attrs->>'amount')::bigint, attrs->>'bond_address',
+            attrs->>'node_address', attrs->>'signer_address',
+            {{ recovered_tx_type("attrs->>'memo'") }}, event_id, block_timestamp, true
+        from {{ ref('events__scheduled_execution_events') }}
+        where event_type = 'bond'
+            and {{ condition }}
+    ) as bond_events
+{%- endmacro %}
+
+{#- Midgard's transaction type of a recovered event, from its memo, for the memos these events carry. -#}
+{% macro recovered_tx_type(memo) -%}
+    case lower(split_part(coalesce({{ memo }}, ''), ':', 1))
+        when 'reserve' then 'reserve'
+        when 'bond' then 'bond'
+        else 'unknown'
+    end
 {%- endmacro %}
