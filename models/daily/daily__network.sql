@@ -5,6 +5,8 @@
     indexes=[{'columns': ['day'], 'unique': true}]
 ) }}
 
+-- The incremental bond changes read recovered events through a macro; dbt cannot see that ref at parse time.
+-- depends_on: {{ ref('events__scheduled_execution_events') }}
 {%- if is_incremental() %}
 {%- set start_day = daily_start_day() %}
 {%- set since_block = first_block_of("date '" ~ start_day ~ "'") %}
