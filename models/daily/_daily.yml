@@ -136,7 +136,7 @@ models:
       - name: average_active_nodes
         description: "Average number of Active nodes over the day, weighted by time in seconds, as Midgard's earnings history computes it. The last indexed day is averaged up to its last block."
   - name: daily__pools
-    description: "One row per pool per day, every day from the pool's first depth record until the last indexed day (or the pool's last record, if it was emptied). Flows are totals for the day; depths, units and prices are as of the end of the day. Saver (synth) positions are not included."
+    description: "One row per pool per day, every day from the pool's first depth record until the last indexed day (or the pool's last record, if it was emptied). Flows are totals for the day; depths, units and prices are as of the end of the day. Saver (synth) positions are not included. Some rows are not liquidity pools: {{ doc('non_pool_entries') }}"
     data_tests:
       - unique_key:
           arguments:

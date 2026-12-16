@@ -141,11 +141,15 @@ Total protocol earnings, in RUNE: `liquidity_fee` + `block_rewards`.
 {% enddocs %}
 
 {% docs total_value_pooled %}
-Value held in pools, in RUNE: twice the RUNE depth, since each pool holds equal value of RUNE and asset.
+Value held in pools, in RUNE: twice the RUNE depth, since each pool holds equal value of RUNE and asset. Includes THORChain's own pools (`THOR.TCY`, `THOR.RUJI` and others) and the five non-pool entries in Midgard's pool depths (see `daily__pools`), as Midgard's `totalPooledRune` does.
+{% enddocs %}
+
+{% docs non_pool_entries %}
+Midgard's pool depths and rewards also carry five entries that are not liquidity pools: `tcy_stake_reward`, `pol_reserve_reward`, `dev_fund_reward`, `income_burn` and `marketing_fund_reward`. Their RUNE depth is the running total of the block rewards sent to them, and their rewards are those block rewards. They are kept as Midgard has them: they have rows in `daily__pools`, count towards `total_value_pooled`, and their rewards count as pool rewards and liquidity earnings, as in Midgard's earnings history. They have no asset depth, price, units or swaps.
 {% enddocs %}
 
 {% docs total_value_bonded %}
-RUNE bonded by nodes: the running total of bond changes (bonds paid and rewards added, bonds returned and costs subtracted). On 2024-11-01 a THORNode store migration re-emitted every existing bond as a bond payment (110.9M RUNE at block 18,393,714); the total is reset to those restated bonds there instead of adding them. Before that day it is short by the bonds that predate Midgard's first block (27.4M RUNE at the reset).
+RUNE bonded by nodes: the running total of bond changes (bonds paid and rewards added, bonds returned and costs subtracted). On 2024-11-01 a THORNode store migration re-emitted every existing bond as a bond payment (110.9M RUNE at block 18,393,714); the total is reset to those restated bonds there instead of adding them. Before that day it is short by the bonds in the chain's genesis state (block 1, 2021-04-10), which have no events (27.4M RUNE at the reset).
 {% enddocs %}
 
 {% docs total_value_locked %}
