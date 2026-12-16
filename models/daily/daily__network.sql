@@ -78,18 +78,35 @@ pooled as (
     group by day
 ),
 
+-- At block 18,393,714 (2024-11-01 18:03 UTC) a THORNode store migration emitted a bond_paid event for every
+-- existing bond (657 events, 110,890,065 RUNE across 166 nodes), restating the bonds rather than adding to
+-- them. The running total is reset there: the changes before that block are taken back on that day, so the
+-- total from then on is the restated bonds plus later changes. Before it, the total misses the bonds that
+-- predate Midgard's first block, which had no events (27.4M RUNE short at the migration).
+{%- set bond_restatement_height = 18393714 %}
 bond_changes as (
-    select
-        (block_time at time zone 'UTC')::date as day,
-        sum(bond_change_e8) as bond_change_e8
-    {%- if is_incremental() %}
-    from ({{ events__bonds_sql(bond_events_with_recovered(
-        'block_timestamp >= ' ~ day_start_ns("date '" ~ start_day ~ "'")
-    )) }}) as bonds
-    {%- else %}
-    from {{ ref('events__bonds') }}
-    {%- endif %}
-    group by 1
+    select day, sum(bond_change_e8) as bond_change_e8
+    from (
+        select
+            (block_time at time zone 'UTC')::date as day,
+            bond_change_e8
+        {%- if is_incremental() %}
+        from ({{ events__bonds_sql(bond_events_with_recovered(
+            'block_timestamp >= ' ~ day_start_ns("date '" ~ start_day ~ "'")
+        )) }}) as bonds
+        {%- else %}
+        from {{ ref('events__bonds') }}
+        {%- endif %}
+        {%- if not is_incremental() or (start_day | string) <= '2024-11-01' %}
+
+        union all
+
+        select date '2024-11-01', -sum(bond_change_e8)
+        from {{ ref('events__bonds') }}
+        where block_height < {{ bond_restatement_height }}
+        {%- endif %}
+    ) as changes
+    group by day
 ),
 
 node_changes as (

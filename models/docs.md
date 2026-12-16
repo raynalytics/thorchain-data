@@ -145,7 +145,7 @@ Value held in pools, in RUNE: twice the RUNE depth, since each pool holds equal 
 {% enddocs %}
 
 {% docs total_value_bonded %}
-RUNE bonded by nodes: the running total of bond changes (bonds paid and rewards added, bonds returned and costs subtracted).
+RUNE bonded by nodes: the running total of bond changes (bonds paid and rewards added, bonds returned and costs subtracted). On 2024-11-01 a THORNode store migration re-emitted every existing bond as a bond payment (110.9M RUNE at block 18,393,714); the total is reset to those restated bonds there instead of adding them. Before that day it is short by the bonds that predate Midgard's first block (27.4M RUNE at the reset).
 {% enddocs %}
 
 {% docs total_value_locked %}
