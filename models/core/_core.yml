@@ -69,6 +69,9 @@ models:
       - name: block_hash
         description: "Block hash, hex."
   - name: core__earnings
+    config:
+      # Its tests scan the whole table: they run in the daily checks, not in hourly runs.
+      tags: ['heavy']
     description: "One row per block: liquidity fees, block rewards and earnings, as Midgard's earnings history defines them."
     columns:
       - name: block_height
@@ -203,6 +206,9 @@ models:
       - name: active_node_change
         description: "+1 when the node became Active, -1 when it stopped being Active, otherwise 0."
   - name: core__pool_depths
+    config:
+      # Its tests scan the whole table: they run in the daily checks, not in hourly runs.
+      tags: ['heavy']
     description: >-
       One row per pool per block in which the pool's depths changed: the depths at the end of that block.
       Derived asset pools (THOR.BTC, THOR.TOR and the like) are left out: they are virtual, never hold
@@ -265,7 +271,12 @@ models:
               config:
                 where: "not (pool = 'BNB.BNB' and day >= '2024-03-26') and not (pool like 'TERRA.%' and day >= '2022-06-16')"
   - name: core__rune_price
-    description: "One row per block: RUNE's USD price at that block."
+    description: >-
+      One row per block: RUNE's USD price at that block, as Midgard records it, except where Midgard's median
+      of anchor USD pools included a pool whose chain or trading was halted. Midgard never leaves out a halted
+      ETH pool and ignores halts set as a block height, so its price went stale during those halts (2021-07-22
+      to 10-21 most of all; 2026-11-01 and 02 5 to 17% high). Those blocks take the median of the anchor pools
+      that were not halted (`is_price_corrected`).
     columns:
       - name: block_height
         description: "{{ doc('block_height') }}"
@@ -282,7 +293,12 @@ models:
           - not_negative
       - name: is_price_recorded
         description: "False when Midgard had no usable price anchor in the block and the last recorded price is used."
+      - name: is_price_corrected
+        description: "True for the blocks priced from the anchor pools that were not halted, in place of Midgard's price (before block 9,967,469, where every anchor pool was halted, the BNB.BUSD-BD1 pool's)."
   - name: core__swap_legs
+    config:
+      # Its tests scan the whole table: they run in the daily checks, not in hourly runs.
+      tags: ['heavy']
     description: "One row per pool leg of a swap (one `swap` event), with volume and USD values. A swap routed through RUNE has two legs; streaming swaps have one or two per sub-swap."
     columns:
       - name: event_id
@@ -373,6 +389,9 @@ models:
       - name: memo
         description: "{{ doc('memo') }}"
   - name: core__swaps
+    config:
+      # Its tests scan the whole table: they run in the daily checks, not in hourly runs.
+      tags: ['heavy']
     description: "One row per user swap, however many pool legs or streaming sub-swaps it took: the `user` legs of one inbound transaction. Affiliate fee legs in the same transaction count towards the swap's volume, liquidity fee and leg count but not its amounts; internal legs are not part of any swap. A streaming swap still in progress shows its sub-swaps so far and is updated as it continues."
     columns:
       - name: tx_id

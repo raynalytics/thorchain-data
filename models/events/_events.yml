@@ -50,6 +50,9 @@ models:
       - name: memo
         description: "{{ doc('memo') }}"
   - name: events__contract_events
+    config:
+      # Its tests scan the whole table: they run in the daily checks, not in hourly runs.
+      tags: ['heavy']
     description: >-
       One row per CosmWasm contract message (execute, instantiate, instantiate2, migrate, sudo,
       update_admin, store_code, and the scheduled executions THORNode runs at the end of a block),
@@ -126,7 +129,12 @@ models:
       - name: funds
         description: "Funds sent with the instantiation."
   - name: events__donations
-    description: "One row per `donate` event: assets added to a pool's depth without issuing liquidity units."
+    description: >-
+      One row per `add` event that adds assets to a pool's depth without issuing liquidity units: donations
+      (memo `donate`), and inbound funds THORNode added to a pool, for example under a swap, withdraw or add
+      memo. Midgard also records an `add` event each time a limit swap is placed or changed (memo `=<`, `m=<`
+      or `THOR-MODIFY-LIMIT`, 9,392 rows to 2026-12-14): those belong to the limit swap, not donations, and are
+      left out.
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -400,6 +408,9 @@ models:
       - name: value
         description: "New value."
   - name: events__mint_burns
+    config:
+      # Its tests scan the whole table: they run in the daily checks, not in hourly runs.
+      tags: ['heavy']
     description: "One row per `mint_burn` event: native assets minted or burned."
     columns:
       - name: event_id
@@ -540,6 +551,9 @@ models:
       - name: version
         description: "Version announced."
   - name: events__outbound_fees
+    config:
+      # Its tests scan the whole table: they run in the daily checks, not in hourly runs.
+      tags: ['heavy']
     description: "One row per `fee` event: the network fee charged on an outbound."
     columns:
       - name: event_id
@@ -564,6 +578,9 @@ models:
       - name: pool_deduct_e8
         description: "`pool_deduct` as a raw chain integer (1e-8 units)."
   - name: events__outbounds
+    config:
+      # Its tests scan the whole table: they run in the daily checks, not in hourly runs.
+      tags: ['heavy']
     description: "One row per `outbound` event: a transaction THORChain sent out to a user, plus affiliate fees paid in RUNE."
     columns:
       - name: event_id
@@ -632,6 +649,9 @@ models:
       - name: rune_amount_e8
         description: "`rune_amount` as a raw chain integer (1e-8 units)."
   - name: events__pool_balance_changes
+    config:
+      # Its tests scan the whole table: they run in the daily checks, not in hourly runs.
+      tags: ['heavy']
     description: "One row per `pool_balance_change` event: an adjustment to a pool's depths outside normal flows."
     columns:
       - name: event_id
@@ -658,6 +678,9 @@ models:
       - name: reason
         description: "Reason for the adjustment."
   - name: events__pool_rewards
+    config:
+      # Its tests scan the whole table: they run in the daily checks, not in hourly runs.
+      tags: ['heavy']
     description: "One row per pool per `rewards` event: block rewards paid to each pool."
     data_tests:
       - unique_key:
@@ -729,6 +752,9 @@ models:
       - name: memo
         description: "{{ doc('memo') }}"
   - name: events__refunds
+    config:
+      # Its tests scan the whole table: they run in the daily checks, not in hourly runs.
+      tags: ['heavy']
     description: "One row per `refund` event: an inbound transaction returned to its sender."
     columns:
       - name: event_id
@@ -805,6 +831,9 @@ models:
       - name: memo
         description: "{{ doc('memo') }}"
   - name: events__rewards
+    config:
+      # Its tests scan the whole table: they run in the daily checks, not in hourly runs.
+      tags: ['heavy']
     description: "One row per `rewards` event (one per block): block rewards paid to bonded nodes. Pool rewards of the same event are in `pool_rewards`."
     columns:
       - name: event_id
@@ -1086,6 +1115,9 @@ models:
       - name: failed_swap_reasons
         description: "Reasons the listed sub-swaps failed, in the same order."
   - name: events__swaps
+    config:
+      # Its tests scan the whole table: they run in the daily checks, not in hourly runs.
+      tags: ['heavy']
     description: "One row per `swap` event: a single pool leg of a swap. A swap routed through RUNE has two legs; a streaming swap has one or two legs per sub-swap. `tx_id` links the legs of one transaction; `core.swap_legs.leg_type` tells a user's legs apart from affiliate fee and internal legs."
     columns:
       - name: event_id
@@ -1304,6 +1336,9 @@ models:
       - name: memo
         description: "{{ doc('memo') }}"
   - name: events__trade_account_deposits
+    config:
+      # Its tests scan the whole table: they run in the daily checks, not in hourly runs.
+      tags: ['heavy']
     description: "One row per `trade_account_deposit` event: an asset deposited into a trade account."
     columns:
       - name: event_id
@@ -1328,6 +1363,9 @@ models:
       - name: rune_address
         description: "{{ doc('rune_address') }}"
   - name: events__trade_account_withdrawals
+    config:
+      # Its tests scan the whole table: they run in the daily checks, not in hourly runs.
+      tags: ['heavy']
     description: "One row per `trade_account_withdraw` event: an asset withdrawn from a trade account."
     columns:
       - name: event_id
@@ -1352,6 +1390,9 @@ models:
       - name: rune_address
         description: "{{ doc('rune_address') }}"
   - name: events__transfers
+    config:
+      # Its tests scan the whole table: they run in the daily checks, not in hourly runs.
+      tags: ['heavy']
     description: "One row per `transfer` event: a movement of a native THORChain asset between addresses or modules."
     columns:
       - name: event_id
