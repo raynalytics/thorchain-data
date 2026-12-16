@@ -15,3 +15,6 @@ select
     _tx_type as tx_type,
     memo
 from {{ source('midgard', 'add_events') }}
+-- Midgard also records an add event each time a limit swap is placed or changed (memo `=<`, `m=<` or
+-- THOR-MODIFY-LIMIT). Those belong to the limit swap, not donations.
+where lower(split_part(coalesce(memo, ''), ':', 1)) not in ('=<', 'm=<', 'thor-modify-limit')
