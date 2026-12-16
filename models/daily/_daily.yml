@@ -158,23 +158,31 @@ models:
       - name: asset_depth_e8
         description: "`asset_depth` as a raw chain integer (1e-8 units)."
         data_tests:
-          - not_negative
+          - not_negative:
+              config:
+                where: "not (pool = 'BNB.BNB' and day >= '2024-03-26') and not (pool like 'TERRA.%' and day >= '2022-06-16')"
       - name: rune_depth
         description: "RUNE held by the pool at the end of the day, real units."
       - name: rune_depth_e8
         description: "`rune_depth` as a raw chain integer (1e-8 units)."
         data_tests:
-          - not_negative
+          - not_negative:
+              config:
+                where: "not (pool = 'BNB.BNB' and day >= '2024-03-26') and not (pool like 'TERRA.%' and day >= '2022-06-16')"
       - name: synth_depth
         description: "Synths of the pool's asset in circulation at the end of the day, real units."
       - name: synth_depth_e8
         description: "`synth_depth` as a raw chain integer (1e-8 units)."
         data_tests:
-          - not_negative
+          - not_negative:
+              config:
+                where: "not (pool = 'BNB.BNB' and day >= '2024-03-26') and not (pool like 'TERRA.%' and day >= '2022-06-16')"
       - name: asset_price
         description: "{{ doc('asset_price') }}"
         data_tests:
-          - not_negative
+          - not_negative:
+              config:
+                where: "not (pool = 'BNB.BNB' and day >= '2024-03-26') and not (pool like 'TERRA.%' and day >= '2022-06-16')"
       - name: asset_price_usd
         description: "{{ doc('asset_price_usd') }}"
       - name: total_value_pooled
@@ -192,7 +200,7 @@ models:
       - name: pool_units
         description: "`liquidity_units` + `synth_units`."
       - name: liquidity_unit_value_index
-        description: "Liquidity unit value index (LUVI): √(asset depth × RUNE depth) ÷ `pool_units`, from raw (1e-8) depths. Its growth over time is the yield of one liquidity unit."
+        description: "Liquidity unit value index (LUVI): √(asset depth × RUNE depth) ÷ `pool_units`, from raw (1e-8) depths. Its growth over time is the yield of one liquidity unit. Null on the days a depth is negative, which happens only in the dead BNB.BNB and Terra pools (see `core__pool_depths`)."
       - name: liquidity_providers
         description: "Number of liquidity providers in the pool at the end of the day: addresses with liquidity units or pending liquidity, as Midgard counts them (`midgard_agg.members_count`)."
         data_tests:

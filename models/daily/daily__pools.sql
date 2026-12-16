@@ -315,8 +315,11 @@ select
     depths.liquidity_units,
     synth_units.synth_units,
     depths.liquidity_units + synth_units.synth_units as pool_units,
-    sqrt(depths.asset_depth_e8::numeric * depths.rune_depth_e8)
-        / nullif(depths.liquidity_units + synth_units.synth_units, 0) as liquidity_unit_value_index,
+    -- Null where a depth is negative (BNB.BNB and the Terra pools after they died; see core__pool_depths).
+    case when depths.asset_depth_e8 >= 0 and depths.rune_depth_e8 >= 0 then
+        sqrt(depths.asset_depth_e8::numeric * depths.rune_depth_e8)
+            / nullif(depths.liquidity_units + synth_units.synth_units, 0)
+    end as liquidity_unit_value_index,
     depths.liquidity_providers,
     depths.status,
     coalesce(swap_counts.swap_count, 0) as swap_count,
