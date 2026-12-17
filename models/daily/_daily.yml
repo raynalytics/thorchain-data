@@ -198,7 +198,7 @@ models:
               config:
                 where: "not (pool = 'ETH.WSTETH-0X7F39C581F595B53C5CB19BD0B3F8DA6C935E2CA0' and day >= '2024-07-30')"
       - name: synth_units
-        description: "Liquidity units the pool's synths stand for, as Midgard computes them: liquidity units × synth supply ÷ (2 × asset depth − synth supply)."
+        description: "Liquidity units the pool's synths stand for, as THORNode computes them: liquidity units × synth supply ÷ (2 × asset depth − synth supply), with the denominator at least 1. Once the synth supply reaches twice the asset depth (BTC.BTC from 2025-02, 13 pools by 2026-11) the units become very large and the synths stand for nearly all of the pool; Midgard's own formula, without the floor, goes negative there."
       - name: pool_units
         description: "`liquidity_units` + `synth_units`."
       - name: liquidity_unit_value_index
