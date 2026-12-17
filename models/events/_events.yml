@@ -58,10 +58,9 @@ models:
     description: >-
       One row per CosmWasm contract message (execute, instantiate, instantiate2, migrate, sudo,
       update_admin, store_code, and the scheduled executions THORNode runs at the end of a block),
-      from Midgard's `wasm_contracts_msg`, failed messages included (`is_success`). This differs from
-      Dune's `core_wasm_contracts_events`, which has one row per `wasm-*` event a contract emits, with
-      the event type and its attributes as columns. Here those events are inside `tx_events`, with the
-      rest of the transaction's events, and one message can emit many of them, or none if it failed.
+      from Midgard's `wasm_contracts_msg`, failed messages included (`is_success`). It is not one row
+      per `wasm-*` event a contract emits: those events are inside `tx_events`, with the rest of the
+      transaction's events, and one message can emit many of them, or none if it failed.
       The messages of one transaction share its `event_id`, the way Midgard numbers messages.
     columns:
       - name: event_id

@@ -160,7 +160,7 @@ Total protocol earnings, in RUNE: `liquidity_fee` + `block_rewards`.
 {% enddocs %}
 
 {% docs total_value_pooled %}
-Value held in pools, in RUNE: twice the RUNE depth, since each pool holds equal value of RUNE and asset. Includes THORChain's own pools (`THOR.TCY`, `THOR.RUJI`, and `THOR.NAMI` while it held liquidity in September 2025) and the five non-pool entries in Midgard's pool depths (see `daily__pools`), as Midgard's `totalPooledRune` does. Dune's `thorchain.defi_daily_tvl` leaves these three pools out: it drops every pool whose name starts with `thor.`, a filter meant for the derived pools (`THOR.BTC` and the like, which are not in this table), so our pooled value is higher by twice their RUNE depth (about 1% since May 2025).
+Value held in pools, in RUNE: twice the RUNE depth, since each pool holds equal value of RUNE and asset. Includes THORChain's own pools (`THOR.TCY`, `THOR.RUJI`, and `THOR.NAMI` while it held liquidity in September 2025) and the five non-pool entries in Midgard's pool depths (see `daily__pools`), as Midgard's `totalPooledRune` does. The derived pools (`THOR.BTC` and the like) are not in this table. A TVL that leaves out every pool whose name starts with `THOR.` is lower than this by twice the RUNE depth of `THOR.TCY`, `THOR.RUJI` and `THOR.NAMI` (about 1% since May 2025).
 {% enddocs %}
 
 {% docs non_pool_entries %}
