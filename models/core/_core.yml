@@ -54,6 +54,73 @@ models:
         description: "True when the fee is estimated from the swap memo: before affiliate fee events exist, for swaps where neither a fee leg nor a payment was found."
       - name: memo
         description: "{{ doc('memo') }}"
+  - name: core__affiliate_payouts
+    description: >-
+      One row per payment of affiliate fees: what each affiliate was paid, in which asset, to which address
+      and when. Where `core.affiliate_fees` records the fee each swap credited to an affiliate, this records
+      the payments that left THORChain's modules. `direct`: a fee paid at once, with the swap that charged it,
+      to the affiliate's THORChain address, in RUNE (before affiliate fee events exist, fees on swaps from
+      synths were paid in the synth). `preferred_asset`: since July 2023, the fees of THORNames with a
+      preferred asset go to the affiliate collector module instead, which swaps a THORName's RUNE to its
+      preferred asset once enough has accrued (swap memo `THOR-PREFERRED-ASSET-<name>`) and pays it to the
+      THORName's alias on that asset's chain; one row per outbound of that swap. Such payouts come after the
+      fees they pay, and their RUNE can include revenue share that the reserve
+      credits to a THORName in the collector, which is not an affiliate fee. Fees with no payment found have
+      no row: estimated fees in `core.affiliate_fees`, under 400 small fees before affiliate fee events exist,
+      and since then about 18,000 fees worth about 570 RUNE in all (most before mid-2025, some from trade
+      and secured assets). Paid per day and address:
+      `select day, affiliate, asset, to_address, sum(amount) as amount, sum(rune_amount_usd) as value_usd
+      from core.affiliate_payouts group by day, affiliate, asset, to_address`.
+    data_tests:
+      - unique_key:
+          arguments:
+            columns: [event_id, to_address, asset]
+    columns:
+      - name: event_id
+        description: "Midgard's identifier for the payment: its outbound event, or for fees paid before affiliate fee events exist, the transfer from the Asgard module."
+        data_tests:
+          - not_null
+      - name: block_height
+        description: "Block height of the payment."
+        data_tests:
+          - not_null
+      - name: block_time
+        description: "Time of the payment, UTC."
+      - name: day
+        description: "{{ doc('day') }}"
+      - name: payout_type
+        description: "`direct` (paid with the swap that charged the fee) or `preferred_asset` (paid by the affiliate collector's swap to the THORName's preferred asset)."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['direct', 'preferred_asset']
+      - name: tx_id
+        description: "For `direct`, hash of the swap's inbound transaction that charged the fee (as in `core.affiliate_fees`); for `preferred_asset`, id of the affiliate collector's swap (the outbound's `in_tx_id`)."
+      - name: affiliate
+        description: "{{ doc('affiliate') }} For `preferred_asset`, the THORName in the swap's memo."
+        data_tests:
+          - not_null
+      - name: thorname
+        description: "Affiliate's THORName, if it has one (as written in the swap memo before affiliate fee events exist)."
+      - name: asset
+        description: "{{ doc('asset') }} Asset paid."
+      - name: amount
+        description: "Amount paid, real units of `asset`."
+      - name: amount_e8
+        description: "`amount` as a raw chain integer (1e-8 units)."
+        data_tests:
+          - not_negative
+      - name: to_address
+        description: "Address paid: the affiliate's THORChain address, or for `preferred_asset` the THORName's alias on the preferred asset's chain."
+      - name: rune_amount
+        description: "Value paid in RUNE: for `direct`, the RUNE paid (for synths, the fee in RUNE as `core.affiliate_fees` values it); for `preferred_asset`, the RUNE the collector swapped, before the swap's slip and liquidity fee."
+      - name: rune_amount_e8
+        description: "`rune_amount` as a raw chain integer (1e-8 units)."
+        data_tests:
+          - not_negative
+      - name: rune_amount_usd
+        description: "`rune_amount` in USD, priced at the block of the payment."
   - name: core__blocks
     description: "One row per indexed block."
     columns:
