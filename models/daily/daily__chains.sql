@@ -5,6 +5,9 @@
     indexes=[{'columns': ['day', 'chain'], 'unique': true}]
 ) }}
 
+-- daily_start_day() reads these two inside the incremental branch, where dbt cannot see them when it parses the model.
+-- depends_on: {{ ref('core__swaps') }}
+-- depends_on: {{ ref('core__blocks') }}
 {%- if is_incremental() %}
 {%- set start_day = daily_start_day() %}
 {%- endif %}
