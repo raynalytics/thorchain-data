@@ -434,10 +434,12 @@ models:
         description: "{{ doc('amount') }}"
       - name: amount_e8
         description: "`amount` as a raw chain integer (1e-8 units)."
-      - name: supply
-        description: "Supply of the asset after the event, real units."
-      - name: supply_e8
-        description: "`supply` as a raw chain integer (1e-8 units)."
+      - name: direction
+        description: "`mint` or `burn` (Midgard's `supply` field)."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['mint', 'burn']
       - name: reason
         description: "Why the asset was minted or burned."
   - name: events__network_versions
