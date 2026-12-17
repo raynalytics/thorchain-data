@@ -7,6 +7,10 @@ model-paths: ["models"]
 macro-paths: ["macros"]
 test-paths: ["tests"]
 
+# One row per run in core.dbt_runs (macros/run_log.sql), so readers can tell when fresh data is in place.
+on-run-end:
+  - "{{ record_dbt_run(results) }}"
+
 models:
   thorchain_data:
     events:
