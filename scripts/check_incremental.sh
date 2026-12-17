@@ -64,7 +64,8 @@ expect "select status || ' ' || streaming_count from core.swaps where tx_id = 'S
 expect "select status || ' ' || streaming_count from core.swaps where tx_id = 'SFL'" "partly_refunded 2"
 
 tables=$(value "$DB" "select table_schema || '.' || table_name from information_schema.tables
-    where table_schema in ('core', 'daily') and table_type = 'BASE TABLE' order by 1")
+    where table_schema in ('core', 'daily') and table_type = 'BASE TABLE'
+        and table_name <> 'dbt_runs' order by 1")  # dbt_runs logs each run, so it differs by design
 {
     echo "drop schema if exists incremental_result cascade; create schema incremental_result;"
     for table in $tables; do
