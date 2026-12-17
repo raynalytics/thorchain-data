@@ -5,7 +5,6 @@ select
     asset,
     {{ units('asset_e8') }} as amount,
     asset_e8 as amount_e8,
-    {{ units('supply') }} as supply,
-    supply as supply_e8,
+    supply as direction,
     reason
 from {{ source('midgard', 'mint_burn_events') }}
