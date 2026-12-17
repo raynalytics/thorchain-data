@@ -1,0 +1,37 @@
+version: 2
+
+# core.dbt_runs is not a model: macros/run_log.sql creates it and adds a row at the end of each run
+# (on-run-end in dbt_project.yml). It is declared as a source only so that the docs describe it; dbt
+# never builds or drops a source.
+sources:
+  - name: core
+    description: Tables in the `core` schema that dbt writes outside its models.
+    schema: core
+    tables:
+      - name: dbt_runs
+        description: >-
+          One row per `dbt build` or `dbt run`, added when the run ends, so readers can tell when fresh data
+          is in place. The hourly run builds the whole project, so its rows have an empty `selector`. To
+          refresh something after each complete hourly build, watch for a new row with an empty `selector`
+          and `failures = 0`; `last_block_time` then says how far the tables reach. Example:
+          `select finished_at, last_block_height, last_block_time from core.dbt_runs where selector is null
+          and failures = 0 order by finished_at desc limit 1`.
+        columns:
+          - name: invocation_id
+            description: "dbt's identifier for the run. Unique."
+          - name: command
+            description: "`build` or `run`."
+          - name: selector
+            description: "Models the run was limited to (dbt's `--select`), space-separated. Empty (null) for a run of the whole project, such as the hourly run."
+          - name: started_at
+            description: "When the run started, UTC."
+          - name: finished_at
+            description: "When the run ended, UTC."
+          - name: models
+            description: "Number of models in the run (built, failed or skipped)."
+          - name: failures
+            description: "Number of models and tests that ended in an error or failure. 0 when the run succeeded."
+          - name: last_block_height
+            description: "Newest block in `core.blocks` once the run ended."
+          - name: last_block_time
+            description: "Time of that block, UTC: the tables hold data up to this time."
