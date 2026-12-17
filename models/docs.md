@@ -27,7 +27,7 @@ Conventions used in every table:
 | --- | --- |
 | Swaps and volume | `core.swaps` (one row per user swap), `core.swap_legs` (one row per pool leg), `daily.network` |
 | Fees and earnings | `core.swap_legs` (liquidity fee per leg), `core.earnings` (per block), `daily.pools`, `daily.network` |
-| Affiliates | `core.affiliate_fees`, `daily.affiliates` |
+| Affiliates | `core.affiliate_fees` (fees credited), `core.affiliate_payouts` (payments), `daily.affiliates` |
 | Pools, depths and TVL | `daily.pools`, `core.pool_depths` (per block), `daily.network` (network totals) |
 | Prices | `core.rune_price` (RUNE in USD per block), `core.pool_depths` (asset prices per block), `daily.pools` (end of day) |
 | Swappers and wallets | `daily.swappers`, `daily.transfers` |
