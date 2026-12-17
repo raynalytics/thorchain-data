@@ -368,12 +368,15 @@ select
     coalesce(liquidity.impermanent_loss_protection_e8, 0) as impermanent_loss_protection_e8,
     coalesce(liquidity.impermanent_loss_protection_usd, 0) as impermanent_loss_protection_usd
 from depths
--- Synth units as Midgard computes them: liquidity units x synth supply / (2 x asset depth - synth supply).
+-- Synth units as THORNode computes them (Pool.CalcUnits): liquidity units x synth supply / (2 x asset depth -
+-- synth supply), where the subtraction cannot go below zero and a zero denominator counts as 1. A pool whose
+-- synth supply has reached twice its asset depth so gets very large units, and its synths stand for nearly all
+-- of the pool. Midgard's own formula goes negative there instead. Numeric: the product can exceed bigint.
 cross join lateral (
-    select case
-        when depths.asset_depth_e8 = 0 or 2 * depths.asset_depth_e8 = depths.synth_depth_e8 then 0
-        else trunc(depths.liquidity_units::numeric * depths.synth_depth_e8 / (2 * depths.asset_depth_e8 - depths.synth_depth_e8))::bigint
-    end as synth_units
+    select trunc(
+        depths.liquidity_units::numeric * depths.synth_depth_e8
+            / greatest(2 * depths.asset_depth_e8::numeric - depths.synth_depth_e8, 1)
+    ) as synth_units
 ) as synth_units
 left join day_prices as rune_prices
     on rune_prices.day = depths.day
