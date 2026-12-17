@@ -313,3 +313,82 @@ models:
         description: "`impermanent_loss_protection` as a raw chain integer (1e-8 units)."
       - name: impermanent_loss_protection_usd
         description: "`impermanent_loss_protection` in USD: the sum of values priced at each event's block."
+  - name: daily__swappers
+    description: "One row per UTC day and address that sent at least one swap leg (`from_address` of `core__swap_legs`, as Midgard stores it, so case-sensitive formats keep their case; legs without one are under an empty address). Useful for daily, weekly or lifetime counts of distinct swappers and for an address's first swap day."
+    data_tests:
+      - unique_key:
+          arguments:
+            columns: [day, address]
+    columns:
+      - name: day
+        description: "{{ doc('day') }}"
+        data_tests:
+          - not_null
+      - name: address
+        description: "The legs' sending address, or empty for legs without one."
+        data_tests:
+          - not_null
+      - name: swaps
+        description: "Distinct swaps (transaction ids) with a leg from this address that day."
+      - name: legs
+        description: "Swap legs from this address that day."
+      - name: from_amount_usd
+        description: "Sum of the legs' `from_amount_usd` (the value sent into each leg, priced at its block)."
+      - name: swap_volume_usd
+        description: "Sum of the legs' `swap_volume_usd`."
+      - name: first_block_time
+        description: "Time of the address's first leg that day."
+  - name: daily__chains
+    description: "One row per UTC day and chain with swaps. The chain is the prefix of each leg's pool (`BTC` for `BTC.BTC`, `THOR` for `THOR.TCY`), so a swap through pools of two chains counts once on each."
+    data_tests:
+      - unique_key:
+          arguments:
+            columns: [day, chain]
+    columns:
+      - name: day
+        description: "{{ doc('day') }}"
+        data_tests:
+          - not_null
+      - name: chain
+        description: "Prefix of the legs' pool."
+        data_tests:
+          - not_null
+      - name: swaps
+        description: "Distinct swaps (transaction ids) with a leg through a pool of this chain that day."
+      - name: legs
+        description: "Swap legs through pools of this chain that day."
+      - name: from_amount_usd
+        description: "Sum of the legs' `from_amount_usd` (the value sent into each leg, priced at its block)."
+      - name: swap_volume_usd
+        description: "Sum of the legs' `swap_volume_usd`."
+      - name: liquidity_fee
+        description: "{{ doc('liquidity_fee') }}"
+      - name: liquidity_fee_e8
+        description: "`liquidity_fee` as a raw chain integer (1e-8 units)."
+      - name: liquidity_fee_usd
+        description: "`liquidity_fee` in USD: the sum of values priced at each leg's block."
+  - name: daily__transfers
+    description: "Transfers (Midgard's `transfer_events`, the same rows as `events__transfers`) summed per UTC day, sender, recipient and asset: about 100,000 rows a month for some 25 million transfers, so the flows of known addresses over any period read quickly. Transfers of exactly 0.02 RUNE (2,000,000 e8, THORChain's native transaction fee, paid to the Reserve) are in rows of their own (`is_native_fee_amount`). A missing address is stored as empty."
+    data_tests:
+      - unique_key:
+          arguments:
+            columns: [day, from_address, to_address, asset, is_native_fee_amount]
+    columns:
+      - name: day
+        description: "{{ doc('day') }}"
+        data_tests:
+          - not_null
+      - name: from_address
+        description: "Sender, or empty."
+      - name: to_address
+        description: "Recipient, or empty."
+      - name: asset
+        description: "Asset transferred."
+      - name: is_native_fee_amount
+        description: "True for the transfers of exactly 2,000,000 e8 (0.02 RUNE, the native transaction fee when the recipient is the Reserve)."
+      - name: transfers
+        description: "Number of transfers."
+      - name: amount
+        description: "Sum of the amounts, in units of the asset."
+      - name: amount_e8
+        description: "`amount` as a raw chain integer (1e-8 units)."
