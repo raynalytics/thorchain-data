@@ -18,6 +18,25 @@ Conventions used in every table:
 - Swap volume comes in two measures: `swap_volume_usd` counts every pool leg (a swap routed through RUNE counts twice), including legs that convert affiliate fees and internal swaps made by the protocol; `user_volume_usd` counts each user swap once at the full value the user sent, before any affiliate fee.
 - Swap legs are of three types (`core.swap_legs.leg_type`): `user` legs make up the user's swap; `affiliate_fee` legs swap an affiliate fee to RUNE inside the user's transaction; `internal` legs are swaps the protocol makes on its own account.
 - `core` and `daily` tables update incrementally: each refresh adds the new blocks, and a streaming swap still in progress (`core.swaps.status`) is updated, with the days it touches, until it finishes.
+- `<name>_usd` columns are unrounded numerics: round them in your query (`round(swap_volume_usd, 2)`).
+- `pool_rewards` can be negative, for a pool, a block or a whole day. Under THORChain's incentive pendulum, when the liquidity providers' share of the system income is smaller than the liquidity fees the pools earned, THORChain takes the difference out of the pools and pays it to bonded nodes; Midgard records it as negative pool amounts in the `rewards` events. This happened on some days in most years and on nearly every day since February 2025. `block_rewards` (`pool_rewards` + `bond_rewards`) is the net of those events. Since March 2025 it is close to zero, and from June 2025 slightly negative on some days, when the pools gave up a little more than the same events paid to bonded nodes and to the non-pool entries (see `daily__pools`).
+
+## Which table for what
+
+| Question | Tables |
+| --- | --- |
+| Swaps and volume | `core.swaps` (one row per user swap), `core.swap_legs` (one row per pool leg), `daily.network` |
+| Fees and earnings | `core.swap_legs` (liquidity fee per leg), `core.earnings` (per block), `daily.pools`, `daily.network` |
+| Affiliates | `core.affiliate_fees` (fees credited), `core.affiliate_payouts` (payments), `daily.affiliates` |
+| Pools, depths and TVL | `daily.pools`, `core.pool_depths` (per block), `daily.network` (network totals) |
+| Prices | `core.rune_price` (RUNE in USD per block), `core.pool_depths` (asset prices per block), `daily.pools` (end of day) |
+| Swappers and wallets | `daily.swappers`, `daily.transfers` |
+| Liquidity adds and withdrawals | `core.liquidity_actions` |
+| Nodes | `core.node_status_changes`, `events.bonds` |
+| Anything else on chain | the `events` schema, one table per event type |
+| Freshness | `core.dbt_runs` (one row per run; see its description) |
+
+The daily tables are small and fast; prefer them over summing `core` tables. When you query a `core` table, filter on an indexed column: `day` or `block_height` in most tables, `pool` and `block_height` in `core.pool_depths`, `tx_id` in `core.swaps` and `core.swap_legs`.
 {% enddocs %}
 
 {% docs event_id %}
