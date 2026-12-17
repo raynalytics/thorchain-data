@@ -48,7 +48,7 @@ expect() {
     fi
 }
 
-printf 'drop database if exists %s;\ncreate database %s template %s%s;\n' "$DB" "$DB" "$TEMPLATE" \
+printf 'drop database if exists %s with (force);\ncreate database %s template %s%s;\n' "$DB" "$DB" "$TEMPLATE" \
     "${SAMPLE_DB_OWNER:+ owner $SAMPLE_DB_OWNER}" | sql postgres
 
 echo "== Stage 1: full build"
@@ -91,6 +91,6 @@ for table in $tables; do
 done
 
 if [ "${KEEP_SAMPLE_DB:-0}" != "1" ]; then
-    echo "drop database $DB;" | sql postgres
+    echo "drop database $DB with (force);" | sql postgres
 fi
 exit $failed
