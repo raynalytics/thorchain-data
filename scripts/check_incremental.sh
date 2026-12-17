@@ -12,9 +12,13 @@
 #   DBT_TARGET           dbt target pointing at SAMPLE_DB (default: sample)
 #   SAMPLE_DB            database to create and fill (default: midgard_sample); it is dropped and
 #                        recreated, and dropped again at the end unless KEEP_SAMPLE_DB=1
+#   SAMPLE_DB_OWNER      role to own SAMPLE_DB, so dbt can create its schemas there (default: the PSQL user)
 #   MIDGARD_TEMPLATE_DB  empty Midgard database to copy (default: midgard_latest)
-#   PSQL                 psql command (default: psql), e.g. "docker exec -i timescale psql -U midgard"
+#   PSQL                 psql command, run as a role that may create databases (default: psql)
 #   DBT                  dbt command (default: dbt)
+#
+# On the THORChain data server, `sudo thorchain-server check-incremental [REF]` sets all of these up and
+# runs this script on a temporary checkout of REF (a branch, tag or commit).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -44,7 +48,8 @@ expect() {
     fi
 }
 
-printf 'drop database if exists %s;\ncreate database %s template %s;\n' "$DB" "$DB" "$TEMPLATE" | sql postgres
+printf 'drop database if exists %s;\ncreate database %s template %s%s;\n' "$DB" "$DB" "$TEMPLATE" \
+    "${SAMPLE_DB_OWNER:+ owner $SAMPLE_DB_OWNER}" | sql postgres
 
 echo "== Stage 1: full build"
 load sample_data/stage_1.sql
