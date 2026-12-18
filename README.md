@@ -14,7 +14,7 @@ public copy is served at **https://query.thorchain.org/**:
 | Daily Parquet files | https://query.thorchain.org/exports/ |
 | MCP server for AI assistants | https://query.thorchain.org/mcp |
 
-Contents: [Tables](#tables) · [Connecting with SQL](#connecting-with-sql) · [Limits](#limits) ·
+Contents: [Tables](#tables) · [Connecting with SQL](#connecting-with-sql) · [Limits](#limits) · [Usage and privacy](#usage-and-privacy) ·
 [Example queries](#example-queries) · [Parquet files](#parquet-files) · [MCP](#mcp-for-ai-assistants) ·
 [Knowing when data is fresh](#knowing-when-data-is-fresh) · [How it is built](#how-it-is-built) ·
 [Running it yourself](#running-it-yourself) · [Contributing](#contributing-and-reporting-data-issues) ·
@@ -148,6 +148,13 @@ The service is shared, so each query and each address gets a fair share:
   select ...;
   commit;
   ```
+
+## Usage and privacy
+
+The public service keeps only daily counts: queries, distinct users, Parquet downloads and MCP calls. No
+addresses or query text are stored for them. Failed logins are logged with their address, for security, and
+removed as the logs rotate. Everyone shares the `reader` login, so a running query can be seen by other users
+in `pg_stat_activity`: never put secrets in a query.
 
 ## Example queries
 
