@@ -2,7 +2,18 @@ version: 2
 
 models:
   - name: events__bonds
-    description: "One row per `bond` event: RUNE bonded to, rewarded to, returned from or charged to a node. Includes the bond events of scheduled contract executions, which Midgard drops (`is_recovered`)."
+    description: "{{ doc('events__bonds') }}"
+    config:
+      meta:
+        examples:
+          - title: "Bond changes by type, last 7 days"
+            sql: |
+              select bond_type, count(*) as events,
+                     round(sum(bond_change)) as bond_change_rune
+              from events.bonds
+              where block_time >= now() - interval '7 days'
+              group by bond_type
+              order by events desc;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -26,19 +37,19 @@ models:
       - name: asset
         description: "{{ doc('asset') }}"
       - name: amount
-        description: "Amount of `asset` in the transaction, real units."
+        description: "Amount of `asset` sent with the transaction."
       - name: amount_e8
-        description: "`amount` as a raw chain integer (1e-8 units)."
+        description: "`amount` as a raw integer (1e-8 units)."
       - name: bond_type
         description: "`bond_paid`, `bond_reward`, `bond_returned` or `bond_cost`."
       - name: bond_amount
-        description: "RUNE moved by the event, real units."
+        description: "RUNE moved by the event."
       - name: bond_amount_e8
-        description: "`bond_amount` as a raw chain integer (1e-8 units)."
+        description: "`bond_amount` as a raw integer (1e-8 units)."
       - name: bond_change
-        description: "Change to total bonded RUNE: positive for `bond_paid` and `bond_reward`, negative for `bond_returned` and `bond_cost`."
+        description: "Change to total bonded RUNE: `bond_amount`, negative for `bond_returned` and `bond_cost`."
       - name: bond_change_e8
-        description: "`bond_change` as a raw chain integer (1e-8 units)."
+        description: "`bond_change` as a raw integer (1e-8 units)."
       - name: bond_address
         description: "Bond provider's address."
       - name: node_address
@@ -50,18 +61,23 @@ models:
       - name: memo
         description: "{{ doc('memo') }}"
       - name: is_recovered
-        description: "True for the events THORNode emitted inside a scheduled contract execution, which Midgard does not record: recovered from the execution's events (`events__scheduled_execution_events`). Their `event_id` is the execution's end-of-block id."
+        description: "True for events of a scheduled contract execution, which Midgard does not record; their `event_id` is the execution's."
   - name: events__contract_events
     config:
       # Its tests scan the whole table: they run in the daily checks, not in hourly runs.
       tags: ['heavy']
-    description: >-
-      One row per CosmWasm contract message (execute, instantiate, instantiate2, migrate, sudo,
-      update_admin, store_code, and the scheduled executions THORNode runs at the end of a block),
-      from Midgard's `wasm_contracts_msg`, failed messages included (`is_success`). It is not one row
-      per `wasm-*` event a contract emits: those events are inside `tx_events`, with the rest of the
-      transaction's events, and one message can emit many of them, or none if it failed.
-      The messages of one transaction share its `event_id`, the way Midgard numbers messages.
+      meta:
+        examples:
+          - title: "Busiest contracts, last 24 hours"
+            sql: |
+              select contract_address, count(*) as messages,
+                     count(*) filter (where not is_success) as failed
+              from events.contract_events
+              where block_time >= now() - interval '1 day'
+              group by contract_address
+              order by messages desc
+              limit 10;
+    description: "{{ doc('events__contract_events') }}"
     columns:
       - name: event_id
         description: "{{ doc('event_id') }} Shared by the messages of one transaction."
@@ -84,7 +100,7 @@ models:
               arguments:
                 values: [execute, instantiate, instantiate2, migrate, sudo, update_admin, store_code, scheduled_execution]
       - name: contract_address
-        description: "Contract the message is for. Empty for `instantiate`, `instantiate2` and `store_code`, where the address is assigned by the chain: see `events__contract_instantiations`."
+        description: "Contract the message is for; null when the chain assigns the address (see `events.contract_instantiations`)."
       - name: sender_address
         description: "Address that sent the message."
       - name: msg
@@ -96,13 +112,31 @@ models:
       - name: code
         description: "Result code of the transaction: 0 when it succeeded."
       - name: is_success
-        description: "Whether the transaction succeeded (`code` = 0)."
+        description: "True when the transaction succeeded (`code` = 0)."
       - name: error_log
         description: "THORNode's error message when the transaction failed."
       - name: tx_events
-        description: "Events of the transaction (JSON array of `type` and `attributes`), including the `wasm-*` events contracts emitted."
+        description: "The transaction's events (JSON array of `type` and `attributes`), including the `wasm-*` events contracts emitted."
   - name: events__contract_instantiations
-    description: "One row per `instantiate` event: a CosmWasm contract instantiated."
+    description: "{{ doc('events__contract_instantiations') }}"
+    config:
+      meta:
+        examples:
+          - title: "Contracts created in the last 30 days"
+            sql: |
+              select block_time, contract_address, code_id, label, admin_address
+              from events.contract_instantiations
+              where block_time >= now() - interval '30 days'
+              order by block_time desc
+              limit 10;
+          - title: "Contracts per stored code"
+            sql: |
+              select code_id, count(*) as contracts,
+                     max(block_time) as last_created
+              from events.contract_instantiations
+              group by code_id
+              order by contracts desc
+              limit 10;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -118,7 +152,7 @@ models:
       - name: contract_address
         description: "Address of the new contract."
       - name: admin_address
-        description: "Admin of the contract."
+        description: "Admin of the contract, if any."
       - name: code_id
         description: "Stored code the contract was created from."
       - name: sender_address
@@ -130,12 +164,20 @@ models:
       - name: funds
         description: "Funds sent with the instantiation."
   - name: events__donations
-    description: >-
-      One row per `add` event that adds assets to a pool's depth without issuing liquidity units: donations
-      (memo `donate`), and inbound funds THORNode added to a pool, for example under a swap, withdraw or add
-      memo. Midgard also records an `add` event each time a limit swap is placed or changed (memo `=<`, `m=<`
-      or `THOR-MODIFY-LIMIT`, 9,392 rows to 2026-12-14): those belong to the limit swap, not donations, and are
-      left out.
+    description: "{{ doc('events__donations') }}"
+    config:
+      meta:
+        examples:
+          - title: "Funds added per pool, last 7 days"
+            sql: |
+              select pool, count(*) as events,
+                     round(sum(rune_amount), 2) as rune_added,
+                     round(sum(asset_amount), 4) as asset_added
+              from events.donations
+              where block_time >= now() - interval '7 days'
+              group by pool
+              order by rune_added desc
+              limit 10;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -159,19 +201,28 @@ models:
       - name: asset
         description: "{{ doc('asset') }}"
       - name: asset_amount
-        description: "Asset donated, real units."
+        description: "Asset added to the pool."
       - name: asset_amount_e8
-        description: "`asset_amount` as a raw chain integer (1e-8 units)."
+        description: "`asset_amount` as a raw integer (1e-8 units)."
       - name: rune_amount
-        description: "RUNE donated, real units."
+        description: "RUNE added to the pool."
       - name: rune_amount_e8
-        description: "`rune_amount` as a raw chain integer (1e-8 units)."
+        description: "`rune_amount` as a raw integer (1e-8 units)."
       - name: tx_type
         description: "{{ doc('tx_type') }}"
       - name: memo
         description: "{{ doc('memo') }}"
   - name: events__errata
-    description: "One row per `errata` event: a correction to pool depths after a transaction on another chain was rolled back."
+    description: "{{ doc('events__errata') }}"
+    config:
+      meta:
+        examples:
+          - title: "All errata, newest first"
+            sql: |
+              select block_time, pool, asset_amount, rune_amount, tx_id
+              from events.errata
+              order by block_time desc
+              limit 10;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -187,15 +238,27 @@ models:
       - name: pool
         description: "{{ doc('pool') }}"
       - name: asset_amount
-        description: "Change to the pool's asset depth, real units (can be negative)."
+        description: "Change to the pool's asset depth (can be negative)."
       - name: asset_amount_e8
-        description: "`asset_amount` as a raw chain integer (1e-8 units)."
+        description: "`asset_amount` as a raw integer (1e-8 units)."
       - name: rune_amount
-        description: "Change to the pool's RUNE depth, real units (can be negative)."
+        description: "Change to the pool's RUNE depth (can be negative)."
       - name: rune_amount_e8
-        description: "`rune_amount` as a raw chain integer (1e-8 units)."
+        description: "`rune_amount` as a raw integer (1e-8 units)."
   - name: events__failed_deposits
-    description: "One row per failed THORChain deposit transaction (`MsgDeposit`)."
+    description: "{{ doc('events__failed_deposits') }}"
+    config:
+      meta:
+        examples:
+          - title: "Failures by code and memo action, last 24 hours"
+            sql: |
+              select code, upper(split_part(memo, ':', 1)) as memo_action,
+                     count(*) as failures
+              from events.failed_deposits
+              where block_time >= now() - interval '1 day'
+              group by code, memo_action
+              order by failures desc
+              limit 10;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -217,7 +280,7 @@ models:
       - name: amount
         description: "{{ doc('amount') }}"
       - name: amount_e8
-        description: "`amount` as a raw chain integer (1e-8 units)."
+        description: "`amount` as a raw integer (1e-8 units)."
       - name: code
         description: "Result code; non-zero means the transaction failed."
       - name: reason
@@ -225,7 +288,20 @@ models:
       - name: memo
         description: "{{ doc('memo') }}"
   - name: events__gas_reimbursements
-    description: "One row per `gas` event: gas the network reimbursed to a pool for outbound transactions."
+    description: "{{ doc('events__gas_reimbursements') }}"
+    config:
+      meta:
+        examples:
+          - title: "Gas reimbursed per pool, last 7 days"
+            sql: |
+              select pool, sum(tx_count) as outbounds,
+                     round(sum(asset_amount), 6) as asset_spent,
+                     round(sum(rune_amount), 2) as rune_reimbursed
+              from events.gas_reimbursements
+              where block_time >= now() - interval '7 days'
+              group by pool
+              order by rune_reimbursed desc
+              limit 10;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -239,17 +315,36 @@ models:
       - name: pool
         description: "Pool reimbursed."
       - name: asset_amount
-        description: "Asset spent on gas and taken from the pool, real units."
+        description: "Asset spent on gas and taken from the pool."
       - name: asset_amount_e8
-        description: "`asset_amount` as a raw chain integer (1e-8 units)."
+        description: "`asset_amount` as a raw integer (1e-8 units)."
       - name: rune_amount
-        description: "RUNE added to the pool in compensation, real units."
+        description: "RUNE added to the pool in return."
       - name: rune_amount_e8
-        description: "`rune_amount` as a raw chain integer (1e-8 units)."
+        description: "`rune_amount` as a raw integer (1e-8 units)."
       - name: tx_count
         description: "Number of outbound transactions covered."
   - name: events__limit_swaps
-    description: "One row per `limit_swap` event: a limit order placed in the swap queue. Includes the limit swap events of scheduled contract executions, which Midgard drops (`is_recovered`); those carry no addresses or memo, and their assets are written as THORNode wrote them (e.g. `ETH-USDC-0X…`)."
+    description: "{{ doc('events__limit_swaps') }}"
+    config:
+      meta:
+        examples:
+          - title: "Most ordered pairs, last 7 days"
+            sql: |
+              select from_asset, to_asset, count(*) as orders
+              from events.limit_swaps
+              where block_time >= now() - interval '7 days'
+              group by from_asset, to_asset
+              order by orders desc
+              limit 10;
+          - title: "Newest limit orders"
+            sql: |
+              select block_time, from_asset, from_amount,
+                     to_asset, to_amount, from_address
+              from events.limit_swaps
+              where block_time >= now() - interval '1 day'
+              order by block_time desc
+              limit 10;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }} Two limit swaps of one scheduled contract execution share its id."
@@ -271,21 +366,33 @@ models:
       - name: from_asset
         description: "Asset offered."
       - name: from_amount
-        description: "Amount offered, real units."
+        description: "Amount offered."
       - name: from_amount_e8
-        description: "`from_amount` as a raw chain integer (1e-8 units)."
+        description: "`from_amount` as a raw integer (1e-8 units)."
       - name: to_asset
         description: "Asset wanted."
       - name: to_amount
-        description: "Minimum amount wanted, real units."
+        description: "Minimum amount wanted."
       - name: to_amount_e8
-        description: "`to_amount` as a raw chain integer (1e-8 units)."
+        description: "`to_amount` as a raw integer (1e-8 units)."
       - name: memo
         description: "{{ doc('memo') }}"
       - name: is_recovered
-        description: "True for the events THORNode emitted inside a scheduled contract execution, which Midgard does not record: recovered from the execution's events (`events__scheduled_execution_events`). Their `event_id` is the execution's end-of-block id."
+        description: "True for events of a scheduled contract execution, which Midgard does not record; their `event_id` is the execution's."
   - name: events__liquidity_adds
-    description: "One row per `add_liquidity` event: liquidity added to a pool."
+    description: "{{ doc('events__liquidity_adds') }}"
+    config:
+      meta:
+        examples:
+          - title: "Liquidity added per pool, last 7 days"
+            sql: |
+              select pool, count(*) as adds,
+                     round(sum(rune_amount + asset_value_in_rune)) as value_added_rune
+              from events.liquidity_adds
+              where block_time >= now() - interval '7 days'
+              group by pool
+              order by value_added_rune desc
+              limit 10;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -305,27 +412,38 @@ models:
       - name: asset_address
         description: "{{ doc('asset_address') }}"
       - name: asset_amount
-        description: "Asset added, real units."
+        description: "Asset added."
       - name: asset_amount_e8
-        description: "`asset_amount` as a raw chain integer (1e-8 units)."
+        description: "`asset_amount` as a raw integer (1e-8 units)."
       - name: rune_tx_id
         description: "Hash of the transaction that sent the RUNE side, if any."
       - name: rune_address
         description: "{{ doc('rune_address') }}"
       - name: rune_amount
-        description: "RUNE added, real units."
+        description: "RUNE added."
       - name: rune_amount_e8
-        description: "`rune_amount` as a raw chain integer (1e-8 units)."
+        description: "`rune_amount` as a raw integer (1e-8 units)."
       - name: liquidity_units_added
         description: "Liquidity units issued to the provider."
       - name: asset_value_in_rune
         description: "Value of the asset added, in RUNE at the pool price of the block."
       - name: asset_value_in_rune_e8
-        description: "`asset_value_in_rune` as a raw chain integer (1e-8 units)."
+        description: "`asset_value_in_rune` as a raw integer (1e-8 units)."
       - name: memo
         description: "{{ doc('memo') }}"
   - name: events__liquidity_withdrawals
-    description: "One row per `withdraw` event: liquidity removed from a pool."
+    description: "{{ doc('events__liquidity_withdrawals') }}"
+    config:
+      meta:
+        examples:
+          - title: "Largest withdrawals, last 7 days"
+            sql: |
+              select block_time, pool, round(rune_amount, 2) as rune_amount, asset_amount,
+                     round(rune_amount + asset_value_in_rune) as value_rune, basis_points
+              from events.liquidity_withdrawals
+              where block_time >= now() - interval '7 days'
+              order by value_rune desc
+              limit 10;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -351,17 +469,17 @@ models:
       - name: asset
         description: "Asset of the withdrawal request transaction (usually a dust amount)."
       - name: amount
-        description: "Amount sent with the withdrawal request, real units."
+        description: "Amount sent with the withdrawal request."
       - name: amount_e8
-        description: "`amount` as a raw chain integer (1e-8 units)."
+        description: "`amount` as a raw integer (1e-8 units)."
       - name: asset_amount
-        description: "Asset paid out, real units."
+        description: "Asset paid out."
       - name: asset_amount_e8
-        description: "`asset_amount` as a raw chain integer (1e-8 units)."
+        description: "`asset_amount` as a raw integer (1e-8 units)."
       - name: rune_amount
-        description: "RUNE paid out, real units."
+        description: "RUNE paid out."
       - name: rune_amount_e8
-        description: "`rune_amount` as a raw chain integer (1e-8 units)."
+        description: "`rune_amount` as a raw integer (1e-8 units)."
       - name: liquidity_units_removed
         description: "Liquidity units burned."
       - name: basis_points
@@ -371,17 +489,26 @@ models:
       - name: impermanent_loss_protection
         description: "Impermanent loss protection paid, in RUNE."
       - name: impermanent_loss_protection_e8
-        description: "`impermanent_loss_protection` as a raw chain integer (1e-8 units)."
+        description: "`impermanent_loss_protection` as a raw integer (1e-8 units)."
       - name: asset_value_in_rune
         description: "Value of the asset paid out, in RUNE at the pool price of the block."
       - name: asset_value_in_rune_e8
-        description: "`asset_value_in_rune` as a raw chain integer (1e-8 units)."
+        description: "`asset_value_in_rune` as a raw integer (1e-8 units)."
       - name: tx_type
         description: "{{ doc('tx_type') }}"
       - name: memo
         description: "{{ doc('memo') }}"
   - name: events__messages
-    description: "One row per `message` event: the sender and action of each message in a transaction."
+    description: "{{ doc('events__messages') }}"
+    config:
+      meta:
+        examples:
+          - title: "Newest messages"
+            sql: |
+              select block_time, action, from_address
+              from events.messages
+              order by block_time desc
+              limit 10;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -397,7 +524,17 @@ models:
       - name: action
         description: "Message action, e.g. `deposit` or `send`."
   - name: events__mimir_changes
-    description: "One row per `set_mimir` event: a Mimir setting changed by admin or by node vote."
+    description: "{{ doc('events__mimir_changes') }}"
+    config:
+      meta:
+        examples:
+          - title: "Mimir changes, last 30 days"
+            sql: |
+              select block_time, key, value
+              from events.mimir_changes
+              where block_time >= now() - interval '30 days'
+              order by block_time desc
+              limit 10;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -416,7 +553,18 @@ models:
     config:
       # Its tests scan the whole table: they run in the daily checks, not in hourly runs.
       tags: ['heavy']
-    description: "One row per `mint_burn` event: native assets minted or burned."
+      meta:
+        examples:
+          - title: "RUNE minted and burned by reason, last 7 days"
+            sql: |
+              select direction, reason, count(*) as events,
+                     round(sum(amount), 2) as amount_rune
+              from events.mint_burns
+              where block_time >= now() - interval '7 days'
+                and asset = 'THOR.RUNE'
+              group by direction, reason
+              order by amount_rune desc;
+    description: "{{ doc('events__mint_burns') }}"
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -432,9 +580,9 @@ models:
       - name: amount
         description: "{{ doc('amount') }}"
       - name: amount_e8
-        description: "`amount` as a raw chain integer (1e-8 units)."
+        description: "`amount` as a raw integer (1e-8 units)."
       - name: direction
-        description: "`mint` or `burn` (Midgard's `supply` field)."
+        description: "`mint` or `burn`."
         data_tests:
           - accepted_values:
               arguments:
@@ -442,7 +590,16 @@ models:
       - name: reason
         description: "Why the asset was minted or burned."
   - name: events__network_versions
-    description: "One row per `version` event: the network protocol version changed."
+    description: "{{ doc('events__network_versions') }}"
+    config:
+      meta:
+        examples:
+          - title: "Latest version changes"
+            sql: |
+              select block_time, block_height, version
+              from events.network_versions
+              order by block_time desc
+              limit 10;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -454,9 +611,19 @@ models:
       - name: block_time
         description: "{{ doc('block_time') }}"
       - name: version
-        description: "New version."
+        description: "New protocol version."
   - name: events__new_nodes
-    description: "One row per `new_node` event: a node account registered."
+    description: "{{ doc('events__new_nodes') }}"
+    config:
+      meta:
+        examples:
+          - title: "Nodes registered in the last 90 days"
+            sql: |
+              select block_time, node_address
+              from events.new_nodes
+              where block_time >= now() - interval '90 days'
+              order by block_time desc
+              limit 10;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -470,7 +637,17 @@ models:
       - name: node_address
         description: "{{ doc('node_address') }}"
   - name: events__node_ip_addresses
-    description: "One row per `set_ip_address` event: a node's IP address set."
+    description: "{{ doc('events__node_ip_addresses') }}"
+    config:
+      meta:
+        examples:
+          - title: "IP address changes in the last 30 days"
+            sql: |
+              select block_time, node_address, ip_address
+              from events.node_ip_addresses
+              where block_time >= now() - interval '30 days'
+              order by block_time desc
+              limit 10;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -484,9 +661,19 @@ models:
       - name: node_address
         description: "{{ doc('node_address') }}"
       - name: ip_address
-        description: "IP address registered."
+        description: "IP address the node set."
   - name: events__node_keys
-    description: "One row per `set_node_keys` event: a node's keys registered."
+    description: "{{ doc('events__node_keys') }}"
+    config:
+      meta:
+        examples:
+          - title: "Keys registered in the last 90 days"
+            sql: |
+              select block_time, node_address, validator_consensus_pubkey
+              from events.node_keys
+              where block_time >= now() - interval '90 days'
+              order by block_time desc
+              limit 10;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -506,7 +693,17 @@ models:
       - name: validator_consensus_pubkey
         description: "Node's validator consensus public key."
   - name: events__node_leave_requests
-    description: "One row per `validator_request_leave` event: a node asking to leave."
+    description: "{{ doc('events__node_leave_requests') }}"
+    config:
+      meta:
+        examples:
+          - title: "Leave requests in the last 30 days"
+            sql: |
+              select block_time, node_address, from_address, tx_id
+              from events.node_leave_requests
+              where block_time >= now() - interval '30 days'
+              order by block_time desc
+              limit 10;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -518,13 +715,25 @@ models:
       - name: block_time
         description: "{{ doc('block_time') }}"
       - name: tx_id
-        description: "{{ doc('tx_id') }}"
+        description: "Hash of the leave request transaction."
       - name: from_address
-        description: "{{ doc('from_address') }}"
+        description: "Address that sent the leave request."
       - name: node_address
         description: "{{ doc('node_address') }}"
   - name: events__node_mimir_votes
-    description: "One row per `set_node_mimir` event: a node's vote on a Mimir setting."
+    description: "{{ doc('events__node_mimir_votes') }}"
+    config:
+      meta:
+        examples:
+          - title: "Most voted Mimir keys, last 30 days"
+            sql: |
+              select key, count(distinct node_address) as nodes,
+                     count(*) as votes
+              from events.node_mimir_votes
+              where block_time >= now() - interval '30 days'
+              group by key
+              order by nodes desc
+              limit 10;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -538,11 +747,24 @@ models:
       - name: node_address
         description: "{{ doc('node_address') }}"
       - name: key
-        description: "Mimir key."
+        description: "Mimir key voted on."
       - name: value
-        description: "Value voted for."
+        description: "Value the node voted for."
   - name: events__node_versions
-    description: "One row per `set_version` event: the software version a node announced."
+    description: "{{ doc('events__node_versions') }}"
+    config:
+      meta:
+        examples:
+          - title: "Nodes per version, latest announcement in the last 90 days"
+            sql: |
+              select version, count(*) as nodes
+              from (select distinct on (node_address) node_address, version
+                    from events.node_versions
+                    where block_time >= now() - interval '90 days'
+                    order by node_address, block_time desc) as latest
+              group by version
+              order by nodes desc
+              limit 10;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -556,12 +778,24 @@ models:
       - name: node_address
         description: "{{ doc('node_address') }}"
       - name: version
-        description: "Version announced."
+        description: "Version the node announced, e.g. `3.22.3`."
   - name: events__outbound_fees
     config:
       # Its tests scan the whole table: they run in the daily checks, not in hourly runs.
       tags: ['heavy']
-    description: "One row per `fee` event: the network fee charged on an outbound."
+      meta:
+        examples:
+          - title: "Outbound fees per asset, last 24 hours"
+            sql: |
+              select asset, count(*) as fees,
+                     round(sum(amount), 4) as fee_amount,
+                     round(sum(pool_deduct), 2) as pool_deduct_rune
+              from events.outbound_fees
+              where block_time >= now() - interval '1 day'
+              group by asset
+              order by fees desc
+              limit 10;
+    description: "{{ doc('events__outbound_fees') }}"
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -573,22 +807,33 @@ models:
       - name: block_time
         description: "{{ doc('block_time') }}"
       - name: tx_id
-        description: "{{ doc('tx_id') }}"
+        description: "Hash of the inbound transaction the fee was charged on."
       - name: asset
         description: "{{ doc('asset') }}"
       - name: amount
-        description: "Fee charged, real units of `asset`."
+        description: "Fee charged, in real units of `asset`."
       - name: amount_e8
-        description: "`amount` as a raw chain integer (1e-8 units)."
+        description: "`amount` as a raw integer (1e-8 units)."
       - name: pool_deduct
-        description: "RUNE taken from the pool to cover the fee, real units."
+        description: "RUNE taken from the pool to cover the fee, in real units."
       - name: pool_deduct_e8
-        description: "`pool_deduct` as a raw chain integer (1e-8 units)."
+        description: "`pool_deduct` as a raw integer (1e-8 units)."
   - name: events__outbounds
     config:
       # Its tests scan the whole table: they run in the daily checks, not in hourly runs.
       tags: ['heavy']
-    description: "One row per `outbound` event: a transaction THORChain sent out to a user, plus affiliate fees paid in RUNE."
+      meta:
+        examples:
+          - title: "Outbounds per chain and asset, last 24 hours"
+            sql: |
+              select chain, asset, count(*) as outbounds,
+                     round(sum(amount), 4) as amount
+              from events.outbounds
+              where block_time >= now() - interval '1 day'
+              group by chain, asset
+              order by outbounds desc
+              limit 10;
+    description: "{{ doc('events__outbounds') }}"
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -600,29 +845,39 @@ models:
       - name: block_time
         description: "{{ doc('block_time') }}"
       - name: tx_id
-        description: "{{ doc('tx_id') }}"
+        description: "Hash of the outbound transaction on its chain; empty for many THORChain-native outbounds."
       - name: in_tx_id
         description: "Hash of the inbound transaction this outbound answers."
       - name: chain
-        description: "{{ doc('chain') }}"
+        description: "Chain the outbound was sent on."
       - name: from_address
-        description: "{{ doc('from_address') }}"
+        description: "Vault address that sent the outbound."
       - name: to_address
-        description: "{{ doc('to_address') }}"
+        description: "Address that received the outbound."
       - name: asset
         description: "{{ doc('asset') }}"
       - name: amount
         description: "{{ doc('amount') }}"
       - name: amount_e8
-        description: "`amount` as a raw chain integer (1e-8 units)."
+        description: "`amount` as a raw integer (1e-8 units)."
       - name: is_internal
-        description: "True when the outbound is a THORChain-native transfer rather than a transaction on another chain."
+        description: "True for outbounds that stay inside THORChain: the RUNE passed between the two legs of a double swap, and `noop` outbounds; null otherwise."
       - name: tx_type
         description: "{{ doc('tx_type') }}"
       - name: memo
         description: "{{ doc('memo') }}"
   - name: events__pending_liquidity
-    description: "One row per `pending_liquidity` event: one side of a two-sided add waiting for the other, or pending liquidity being withdrawn."
+    description: "{{ doc('events__pending_liquidity') }}"
+    config:
+      meta:
+        examples:
+          - title: "Pending liquidity in the last 90 days"
+            sql: |
+              select block_time, pool, pending_type, asset_amount, rune_amount
+              from events.pending_liquidity
+              where block_time >= now() - interval '90 days'
+              order by block_time desc
+              limit 10;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -644,22 +899,33 @@ models:
       - name: asset_address
         description: "{{ doc('asset_address') }}"
       - name: asset_amount
-        description: "Asset pending, real units."
+        description: "Asset pending, in real units."
       - name: asset_amount_e8
-        description: "`asset_amount` as a raw chain integer (1e-8 units)."
+        description: "`asset_amount` as a raw integer (1e-8 units)."
       - name: rune_tx_id
         description: "Hash of the RUNE-side transaction."
       - name: rune_address
         description: "{{ doc('rune_address') }}"
       - name: rune_amount
-        description: "RUNE pending, real units."
+        description: "RUNE pending, in real units."
       - name: rune_amount_e8
-        description: "`rune_amount` as a raw chain integer (1e-8 units)."
+        description: "`rune_amount` as a raw integer (1e-8 units)."
   - name: events__pool_balance_changes
     config:
       # Its tests scan the whole table: they run in the daily checks, not in hourly runs.
       tags: ['heavy']
-    description: "One row per `pool_balance_change` event: an adjustment to a pool's depths outside normal flows."
+      meta:
+        examples:
+          - title: "Net adjustments per pool and reason, last 24 hours"
+            sql: |
+              select pool, reason, count(*) as changes,
+                     round(sum(rune_change), 2) as net_rune_change
+              from events.pool_balance_changes
+              where block_time >= now() - interval '1 day'
+              group by pool, reason
+              order by changes desc
+              limit 10;
+    description: "{{ doc('events__pool_balance_changes') }}"
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -675,20 +941,27 @@ models:
       - name: pool
         description: "{{ doc('pool') }}"
       - name: rune_change
-        description: "Change to the pool's RUNE depth, real units; negative when RUNE was removed."
+        description: "Change to the pool's RUNE depth, in real units; negative when RUNE was removed."
       - name: rune_change_e8
-        description: "`rune_change` as a raw chain integer (1e-8 units)."
+        description: "`rune_change` as a raw integer (1e-8 units)."
       - name: asset_change
-        description: "Change to the pool's asset depth, real units; negative when the asset was removed."
+        description: "Change to the pool's asset depth, in real units; negative when the asset was removed."
       - name: asset_change_e8
-        description: "`asset_change` as a raw chain integer (1e-8 units)."
+        description: "`asset_change` as a raw integer (1e-8 units)."
       - name: reason
-        description: "Reason for the adjustment."
+        description: "Reason for the adjustment, e.g. `derived pool adjustment`."
   - name: events__pool_rewards
     config:
       # Its tests scan the whole table: they run in the daily checks, not in hourly runs.
       tags: ['heavy']
-    description: "One row per pool per `rewards` event: block rewards paid to each pool."
+      meta:
+        examples:
+          - title: "A few rows (in no particular order)"
+            sql: |
+              select block_time, pool, pool_rewards, saver_rewards
+              from events.pool_rewards
+              limit 10;
+    description: "{{ doc('events__pool_rewards') }}"
     data_tests:
       - unique_key:
           arguments:
@@ -703,19 +976,29 @@ models:
       - name: block_time
         description: "{{ doc('block_time') }}"
       - name: pool
-        description: "{{ doc('pool') }}"
+        description: "Pool, named by its asset, or a protocol fund such as `income_burn`."
         data_tests:
           - not_null
       - name: pool_rewards
         description: "{{ doc('pool_rewards') }}"
       - name: pool_rewards_e8
-        description: "`pool_rewards` as a raw chain integer (1e-8 units)."
+        description: "`pool_rewards` as a raw integer (1e-8 units)."
       - name: saver_rewards
         description: "Rewards paid to savers in the pool, in RUNE."
       - name: saver_rewards_e8
-        description: "`saver_rewards` as a raw chain integer (1e-8 units)."
+        description: "`saver_rewards` as a raw integer (1e-8 units)."
   - name: events__pool_status_changes
-    description: "One row per `pool` event: a change of pool status."
+    description: "{{ doc('events__pool_status_changes') }}"
+    config:
+      meta:
+        examples:
+          - title: "Status changes in the last 30 days"
+            sql: |
+              select block_time, pool, status
+              from events.pool_status_changes
+              where block_time >= now() - interval '30 days'
+              order by block_time desc
+              limit 10;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -731,7 +1014,27 @@ models:
       - name: status
         description: "New status: `Available`, `Staged` or `Suspended`."
   - name: events__rebonds
-    description: "One row per `rebond` event: bond moved from one bond provider address to another for the same node."
+    description: "{{ doc('events__rebonds') }}"
+    config:
+      meta:
+        examples:
+          - title: "Latest rebonds, last year"
+            sql: |
+              select block_time, node_address, old_bond_address, new_bond_address,
+                     round(amount, 2) as rune
+              from events.rebonds
+              where block_time >= now() - interval '1 year'
+              order by block_time desc
+              limit 10;
+          - title: "RUNE rebonded per node, last year"
+            sql: |
+              select node_address, count(*) as rebonds,
+                     round(sum(amount), 2) as rune
+              from events.rebonds
+              where block_time >= now() - interval '1 year'
+              group by node_address
+              order by rune desc
+              limit 10;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -753,16 +1056,27 @@ models:
       - name: to_address
         description: "{{ doc('to_address') }}"
       - name: amount
-        description: "RUNE moved, real units."
+        description: "RUNE moved, in real units."
       - name: amount_e8
-        description: "`amount` as a raw chain integer (1e-8 units)."
+        description: "`amount` as a raw integer (1e-8 units)."
       - name: memo
         description: "{{ doc('memo') }}"
   - name: events__refunds
     config:
       # Its tests scan the whole table: they run in the daily checks, not in hourly runs.
       tags: ['heavy']
-    description: "One row per `refund` event: an inbound transaction returned to its sender."
+      meta:
+        examples:
+          - title: "Refunds per type and code, last 24 hours"
+            sql: |
+              select tx_type, code, count(*) as refunds,
+                     min(reason) as sample_reason
+              from events.refunds
+              where block_time >= now() - interval '1 day'
+              group by tx_type, code
+              order by refunds desc
+              limit 10;
+    description: "{{ doc('events__refunds') }}"
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -786,13 +1100,13 @@ models:
       - name: amount
         description: "{{ doc('amount') }}"
       - name: amount_e8
-        description: "`amount` as a raw chain integer (1e-8 units)."
+        description: "`amount` as a raw integer (1e-8 units)."
       - name: second_asset
-        description: "Second asset of the inbound, if it carried two."
+        description: "Second asset of the inbound, when it carried two."
       - name: second_amount
-        description: "Amount of `second_asset`, real units."
+        description: "Amount of `second_asset`, in real units."
       - name: second_amount_e8
-        description: "`second_amount` as a raw chain integer (1e-8 units)."
+        description: "`second_amount` as a raw integer (1e-8 units)."
       - name: code
         description: "Result code; non-zero means the transaction failed."
       - name: reason
@@ -802,7 +1116,19 @@ models:
       - name: memo
         description: "{{ doc('memo') }}"
   - name: events__reserve_contributions
-    description: "One row per `reserve` event: funds sent to the Reserve. Includes the reserve events of scheduled contract executions, which Midgard drops (`is_recovered`): 9,104 from 2026-05-12 to 08-26, a contract sending about 5.7 RUNE every 10 minutes."
+    description: "{{ doc('events__reserve_contributions') }}"
+    config:
+      meta:
+        examples:
+          - title: "Largest Reserve contributors, last 30 days"
+            sql: |
+              select contributor_address, count(*) as contributions,
+                     round(sum(rune_amount), 2) as rune
+              from events.reserve_contributions
+              where block_time >= now() - interval '30 days'
+              group by contributor_address
+              order by rune desc
+              limit 10;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -826,24 +1152,35 @@ models:
       - name: amount
         description: "{{ doc('amount') }}"
       - name: amount_e8
-        description: "`amount` as a raw chain integer (1e-8 units)."
+        description: "`amount` as a raw integer (1e-8 units)."
       - name: contributor_address
         description: "Address credited with the contribution."
       - name: rune_amount
-        description: "RUNE added to the Reserve, real units."
+        description: "RUNE added to the Reserve."
       - name: rune_amount_e8
-        description: "`rune_amount` as a raw chain integer (1e-8 units)."
+        description: "`rune_amount` as a raw integer (1e-8 units)."
       - name: tx_type
         description: "{{ doc('tx_type') }}"
       - name: memo
         description: "{{ doc('memo') }}"
       - name: is_recovered
-        description: "True for the events THORNode emitted inside a scheduled contract execution, which Midgard does not record: recovered from the execution's events (`events__scheduled_execution_events`). Their `event_id` is the execution's end-of-block id."
+        description: "True for events of a scheduled contract execution, taken from `events.scheduled_execution_events`."
   - name: events__rewards
     config:
       # Its tests scan the whole table: they run in the daily checks, not in hourly runs.
       tags: ['heavy']
-    description: "One row per `rewards` event (one per block): block rewards paid to bonded nodes. Pool rewards of the same event are in `pool_rewards`."
+      meta:
+        examples:
+          - title: "Bond rewards per hour, last 24 hours"
+            sql: |
+              select date_trunc('hour', block_time) as hour, count(*) as blocks,
+                     round(sum(bond_rewards), 2) as bond_rewards_rune
+              from events.rewards
+              where block_time >= now() - interval '1 day'
+              group by 1
+              order by 1 desc
+              limit 24;
+    description: "{{ doc('events__rewards') }}"
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -857,9 +1194,19 @@ models:
       - name: bond_rewards
         description: "{{ doc('bond_rewards') }}"
       - name: bond_rewards_e8
-        description: "`bond_rewards` as a raw chain integer (1e-8 units)."
+        description: "`bond_rewards` as a raw integer (1e-8 units)."
   - name: events__rune_pool_deposits
-    description: "One row per `rune_pool_deposit` event: RUNE deposited into RUNEPool."
+    description: "{{ doc('events__rune_pool_deposits') }}"
+    config:
+      meta:
+        examples:
+          - title: "Largest RUNEPool deposits, last 30 days"
+            sql: |
+              select block_time, rune_address, round(amount, 2) as rune, tx_id
+              from events.rune_pool_deposits
+              where block_time >= now() - interval '30 days'
+              order by amount desc
+              limit 10;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -875,13 +1222,34 @@ models:
       - name: rune_address
         description: "{{ doc('rune_address') }}"
       - name: amount
-        description: "RUNE deposited, real units."
+        description: "RUNE deposited."
       - name: amount_e8
-        description: "`amount` as a raw chain integer (1e-8 units)."
+        description: "`amount` as a raw integer (1e-8 units)."
       - name: rune_pool_units
-        description: "RUNEPool units issued."
+        description: "RUNEPool units issued for the deposit."
   - name: events__rune_pool_withdrawals
-    description: "One row per `rune_pool_withdraw` event: RUNE withdrawn from RUNEPool."
+    description: "{{ doc('events__rune_pool_withdrawals') }}"
+    config:
+      meta:
+        examples:
+          - title: "Largest RUNEPool withdrawals, last 30 days"
+            sql: |
+              select block_time, rune_address, round(amount, 2) as rune,
+                     basis_points, tx_id
+              from events.rune_pool_withdrawals
+              where block_time >= now() - interval '30 days'
+              order by amount desc
+              limit 10;
+          - title: "Withdrawals per affiliate, last 90 days"
+            sql: |
+              select affiliate_address, count(*) as withdrawals,
+                     round(sum(amount), 2) as rune_withdrawn,
+                     round(sum(affiliate_fee), 2) as affiliate_fee_rune
+              from events.rune_pool_withdrawals
+              where block_time >= now() - interval '90 days'
+              group by affiliate_address
+              order by rune_withdrawn desc
+              limit 10;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -897,11 +1265,11 @@ models:
       - name: rune_address
         description: "{{ doc('rune_address') }}"
       - name: amount
-        description: "RUNE withdrawn, real units."
+        description: "RUNE withdrawn."
       - name: amount_e8
-        description: "`amount` as a raw chain integer (1e-8 units)."
+        description: "`amount` as a raw integer (1e-8 units)."
       - name: rune_pool_units
-        description: "RUNEPool units burned."
+        description: "RUNEPool units removed by the withdrawal."
       - name: basis_points
         description: "Share of the position withdrawn, in basis points (10000 = all)."
       - name: affiliate_address
@@ -911,9 +1279,21 @@ models:
       - name: affiliate_fee
         description: "Affiliate fee paid, in RUNE."
       - name: affiliate_fee_e8
-        description: "`affiliate_fee` as a raw chain integer (1e-8 units)."
+        description: "`affiliate_fee` as a raw integer (1e-8 units)."
   - name: events__scheduled_outbounds
-    description: "One row per `scheduled_outbound` event: an outbound queued for signing."
+    description: "{{ doc('events__scheduled_outbounds') }}"
+    config:
+      meta:
+        examples:
+          - title: "Outbounds per asset, last 24 hours"
+            sql: |
+              select chain, asset, count(*) as outbounds,
+                     round(sum(amount), 4) as amount
+              from events.scheduled_outbounds
+              where block_time >= now() - interval '1 day'
+              group by chain, asset
+              order by outbounds desc
+              limit 10;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -927,17 +1307,17 @@ models:
       - name: in_tx_id
         description: "Hash of the inbound transaction this outbound answers."
       - name: out_tx_id
-        description: "Hash of the outbound once known."
+        description: "Hash of the outbound transaction, when known; usually empty."
       - name: chain
-        description: "{{ doc('chain') }}"
+        description: "Chain the outbound is sent on."
       - name: to_address
-        description: "{{ doc('to_address') }}"
+        description: "Address the outbound pays."
       - name: asset
         description: "{{ doc('asset') }}"
       - name: amount
         description: "{{ doc('amount') }}"
       - name: amount_e8
-        description: "`amount` as a raw chain integer (1e-8 units)."
+        description: "`amount` as a raw integer (1e-8 units)."
       - name: asset_decimals
         description: "Decimals of the asset on its own chain."
       - name: gas_rate
@@ -945,17 +1325,30 @@ models:
       - name: max_gas_asset
         description: "Assets that can pay the outbound's gas."
       - name: max_gas_amount_e8
-        description: "Maximum gas per asset in `max_gas_asset`, raw chain integers (1e-8 units)."
+        description: "Maximum gas for each entry of `max_gas_asset`, as raw integers (1e-8 units)."
       - name: max_gas_decimals
         description: "Decimals for each entry of `max_gas_asset`."
       - name: module_name
-        description: "THORChain module the outbound is paid from."
+        description: "THORChain module the outbound is paid from, if any."
       - name: vault_pubkey
         description: "{{ doc('vault_pubkey') }}"
       - name: memo
         description: "{{ doc('memo') }}"
   - name: events__secured_asset_deposits
-    description: "One row per `secured_asset_deposit` event: an asset deposited into a secured asset balance."
+    description: "{{ doc('events__secured_asset_deposits') }}"
+    config:
+      meta:
+        examples:
+          - title: "Deposits per secured asset, last 24 hours"
+            sql: |
+              select asset, count(*) as deposits,
+                     count(distinct rune_address) as addresses,
+                     round(sum(amount), 4) as amount
+              from events.secured_asset_deposits
+              where block_time >= now() - interval '1 day'
+              group by asset
+              order by deposits desc
+              limit 10;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -971,15 +1364,28 @@ models:
       - name: asset
         description: "{{ doc('asset') }}"
       - name: amount
-        description: "Amount deposited, real units."
+        description: "Amount deposited."
       - name: amount_e8
-        description: "`amount` as a raw chain integer (1e-8 units)."
+        description: "`amount` as a raw integer (1e-8 units)."
       - name: asset_address
-        description: "{{ doc('asset_address') }}"
+        description: "Address on the asset's own chain that deposited, if any."
       - name: rune_address
-        description: "{{ doc('rune_address') }}"
+        description: "THORChain (`thor1…`) address credited with the secured asset."
   - name: events__secured_asset_withdrawals
-    description: "One row per `secured_asset_withdraw` event: an asset withdrawn from a secured asset balance."
+    description: "{{ doc('events__secured_asset_withdrawals') }}"
+    config:
+      meta:
+        examples:
+          - title: "Withdrawals per secured asset, last 24 hours"
+            sql: |
+              select asset, count(*) as withdrawals,
+                     count(distinct rune_address) as addresses,
+                     round(sum(amount), 4) as amount
+              from events.secured_asset_withdrawals
+              where block_time >= now() - interval '1 day'
+              group by asset
+              order by withdrawals desc
+              limit 10;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -995,27 +1401,39 @@ models:
       - name: asset
         description: "{{ doc('asset') }}"
       - name: amount
-        description: "Amount withdrawn, real units."
+        description: "Amount withdrawn."
       - name: amount_e8
-        description: "`amount` as a raw chain integer (1e-8 units)."
+        description: "`amount` as a raw integer (1e-8 units)."
       - name: asset_address
-        description: "{{ doc('asset_address') }}"
+        description: "Address on the asset's own chain that receives the withdrawal, if any."
       - name: rune_address
-        description: "{{ doc('rune_address') }}"
+        description: "THORChain (`thor1…`) address the secured asset is withdrawn from."
   - name: events__scheduled_execution_events
-    description: >-
-      One row per THORChain event that THORNode emitted inside a scheduled contract execution (run at the end of a
-      block since 2026-05-12) and Midgard does not record: Midgard records only the transfers inside an execution,
-      but keeps the execution's full event list in `wasm_contracts_msg.events`. Only the types Midgard has a table for
-      that occur there: `reserve`, `limit_swap` and `bond`. The event views `reserve_contributions`, `limit_swaps` and
-      `bonds` include these rows (`is_recovered`).
+    description: "{{ doc('events__scheduled_execution_events') }}"
+    config:
+      meta:
+        examples:
+          - title: "Latest recovered events"
+            sql: |
+              select event_id, to_timestamp(block_timestamp / 1e9) as block_time,
+                     event_type, attrs
+              from events.scheduled_execution_events
+              order by event_id desc
+              limit 10;
+          - title: "Events per type"
+            sql: |
+              select event_type, count(*) as events,
+                     to_timestamp(max(block_timestamp) / 1e9) as last_seen
+              from events.scheduled_execution_events
+              group by event_type
+              order by events desc;
     columns:
       - name: event_id
-        description: "The scheduled execution's `event_id` (an end-of-block id), shared by every event of the execution."
+        description: "`event_id` of the scheduled execution (an end-of-block id), shared by all its events."
         data_tests:
           - not_null
       - name: block_timestamp
-        description: "Midgard's block timestamp (nanoseconds)."
+        description: "Block time in nanoseconds since 1970; `to_timestamp(block_timestamp / 1e9)` converts it."
       - name: event_type
         description: "`reserve`, `limit_swap` or `bond`."
         data_tests:
@@ -1025,9 +1443,21 @@ models:
       - name: event_index
         description: "Position of the event in the execution's event list."
       - name: attrs
-        description: "The event's attributes as THORNode emitted them (JSON object of key and value)."
+        description: "The event's fields as THORNode emitted them (JSON object of key and value)."
   - name: events__sends
-    description: "One row per THORChain send transaction (`MsgSend`)."
+    description: "{{ doc('events__sends') }}"
+    config:
+      meta:
+        examples:
+          - title: "Largest RUNE sends, last 24 hours"
+            sql: |
+              select block_time, from_address, to_address,
+                     round(amount, 2) as rune, tx_id
+              from events.sends
+              where block_time >= now() - interval '1 day'
+                and asset = 'THOR.RUNE' and code = 0
+              order by amount desc
+              limit 10;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -1051,15 +1481,27 @@ models:
       - name: amount
         description: "{{ doc('amount') }}"
       - name: amount_e8
-        description: "`amount` as a raw chain integer (1e-8 units)."
+        description: "`amount` as a raw integer (1e-8 units)."
       - name: code
-        description: "Result code; non-zero means the transaction failed."
+        description: "Result code: 0 for success, anything else means the send failed."
       - name: raw_log
-        description: "Raw result log of the transaction."
+        description: "Raw result log of the transaction; explains a failure."
       - name: memo
         description: "{{ doc('memo') }}"
   - name: events__slash_points
-    description: "One row per `slash_points` event: slash points given to a node."
+    description: "{{ doc('events__slash_points') }}"
+    config:
+      meta:
+        examples:
+          - title: "Nodes with the most slash points, last 24 hours"
+            sql: |
+              select node_address, reason, count(*) as events,
+                     sum(slash_points) as slash_points
+              from events.slash_points
+              where block_time >= now() - interval '1 day'
+              group by node_address, reason
+              order by slash_points desc
+              limit 10;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -1075,13 +1517,25 @@ models:
       - name: slash_points
         description: "Slash points given."
       - name: reason
-        description: "Why the points were given."
+        description: "Why the points were given, e.g. `fail keysign`."
   - name: events__slashes
-    description: "One row per asset per `slash` event: assets taken from a pool when a vault was slashed."
+    description: "{{ doc('events__slashes') }}"
     data_tests:
       - unique_key:
           arguments:
             columns: [event_id, pool, asset]
+    config:
+      meta:
+        examples:
+          - title: "Slashes per pool and asset, last 30 days"
+            sql: |
+              select pool, asset, count(distinct event_id) as slashes,
+                     round(sum(amount), 4) as amount
+              from events.slashes
+              where block_time >= now() - interval '30 days'
+              group by pool, asset
+              order by pool, asset
+              limit 10;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -1100,11 +1554,23 @@ models:
         data_tests:
           - not_null
       - name: amount
-        description: "Amount slashed, real units (negative when taken from the pool)."
+        description: "Amount of `asset`: negative when taken from the pool, positive when added."
       - name: amount_e8
-        description: "`amount` as a raw chain integer (1e-8 units)."
+        description: "`amount` as a raw integer (1e-8 units)."
   - name: events__streaming_swaps
-    description: "One row per `streaming_swap` event: the summary emitted when a streaming swap finishes."
+    description: "{{ doc('events__streaming_swaps') }}"
+    config:
+      meta:
+        examples:
+          - title: "Streaming swaps finished in the last hour"
+            sql: |
+              select block_time, deposit_asset, deposit_amount, in_amount,
+                     out_asset, out_amount, streaming_count,
+                     coalesce(cardinality(failed_swaps), 0) as failed_sub_swaps, tx_id
+              from events.streaming_swaps
+              where block_time >= now() - interval '1 hour'
+              order by block_time desc
+              limit 10;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -1128,30 +1594,47 @@ models:
       - name: deposit_asset
         description: "Asset deposited."
       - name: deposit_amount
-        description: "Amount deposited, real units."
+        description: "Amount deposited."
       - name: deposit_amount_e8
-        description: "`deposit_amount` as a raw chain integer (1e-8 units)."
+        description: "`deposit_amount` as a raw integer (1e-8 units)."
       - name: in_asset
         description: "Asset swapped in."
       - name: in_amount
-        description: "Amount actually swapped in, real units."
+        description: "Amount actually swapped in."
       - name: in_amount_e8
-        description: "`in_amount` as a raw chain integer (1e-8 units)."
+        description: "`in_amount` as a raw integer (1e-8 units)."
       - name: out_asset
         description: "Asset paid out."
       - name: out_amount
-        description: "Amount paid out, real units."
+        description: "Amount paid out."
       - name: out_amount_e8
-        description: "`out_amount` as a raw chain integer (1e-8 units)."
+        description: "`out_amount` as a raw integer (1e-8 units)."
       - name: failed_swaps
         description: "Numbers of the sub-swaps that failed."
       - name: failed_swap_reasons
-        description: "Reasons the listed sub-swaps failed, in the same order."
+        description: "Reasons the sub-swaps in `failed_swaps` failed, in the same order."
   - name: events__swaps
     config:
       # Its tests scan the whole table: they run in the daily checks, not in hourly runs.
       tags: ['heavy']
-    description: "One row per `swap` event: a single pool leg of a swap. A swap routed through RUNE has two legs; a streaming swap has one or two legs per sub-swap. `tx_id` links the legs of one transaction; `core.swap_legs.leg_type` tells a user's legs apart from affiliate fee and internal legs."
+      meta:
+        examples:
+          - title: "Legs per pool, last hour"
+            sql: |
+              select pool, count(*) as legs,
+                     round(sum(liquidity_fee), 2) as liquidity_fee_rune
+              from events.swaps
+              where block_time >= now() - interval '1 hour'
+              group by pool
+              order by legs desc;
+          - title: "Legs with the largest price slip, last 24 hours"
+            sql: |
+              select block_time, pool, from_asset, to_asset, swap_slip_bps, tx_id
+              from events.swaps
+              where block_time >= now() - interval '1 day'
+              order by swap_slip_bps desc
+              limit 10;
+    description: "{{ doc('events__swaps') }}"
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -1171,49 +1654,61 @@ models:
       - name: from_address
         description: "{{ doc('from_address') }}"
       - name: to_address
-        description: "Inbound vault address the swap was sent to. The user's destination is in the memo."
+        description: "Inbound vault address; the user's destination is in the memo."
       - name: pool
         description: "{{ doc('pool') }}"
       - name: from_asset
-        description: "Asset going into the pool on this leg."
+        description: "Asset going into the pool."
       - name: from_amount
-        description: "Amount going into the pool, real units."
+        description: "Amount going into the pool."
       - name: from_amount_e8
-        description: "`from_amount` as a raw chain integer (1e-8 units)."
+        description: "`from_amount` as a raw integer (1e-8 units)."
       - name: to_asset
-        description: "Asset coming out of the pool on this leg."
+        description: "Asset coming out of the pool."
       - name: to_amount
-        description: "Amount coming out of the pool after the liquidity fee, real units."
+        description: "Amount coming out of the pool, after the liquidity fee."
       - name: to_amount_e8
-        description: "`to_amount` as a raw chain integer (1e-8 units)."
+        description: "`to_amount` as a raw integer (1e-8 units)."
       - name: min_to_amount
-        description: "Minimum output the swap accepts (swap limit), real units of `to_asset`."
+        description: "Minimum output the swap accepts (its limit), in `to_asset`."
       - name: min_to_amount_e8
-        description: "`min_to_amount` as a raw chain integer (1e-8 units)."
+        description: "`min_to_amount` as a raw integer (1e-8 units)."
       - name: swap_slip_bps
-        description: "Price slip of the leg in basis points."
+        description: "Price slip of the leg, in basis points."
       - name: liquidity_fee
         description: "{{ doc('liquidity_fee') }}"
       - name: liquidity_fee_e8
-        description: "`liquidity_fee` as a raw chain integer (1e-8 units)."
+        description: "`liquidity_fee` as a raw integer (1e-8 units)."
       - name: liquidity_fee_in_to_asset
         description: "Liquidity fee in units of `to_asset`."
       - name: liquidity_fee_in_to_asset_e8
-        description: "`liquidity_fee_in_to_asset` as a raw chain integer (1e-8 units)."
+        description: "`liquidity_fee_in_to_asset` as a raw integer (1e-8 units)."
       - name: direction
-        description: "Direction of the leg: `rune_to_asset`, `asset_to_rune`, `rune_to_synth`, `synth_to_rune`, `rune_to_trade`, `trade_to_rune`, `rune_to_secured`, `secured_to_rune`, `rune_to_derived` or `derived_to_rune`."
+        description: "Direction of the leg, e.g. `rune_to_asset` or `asset_to_rune`."
       - name: is_streaming
         description: "True when the leg is part of a streaming swap."
       - name: streaming_count
-        description: "For streaming swaps, the number of the sub-swap this leg belongs to."
+        description: "Number of the sub-swap this leg belongs to, for streaming swaps."
       - name: streaming_quantity
-        description: "For streaming swaps, the number of sub-swaps planned."
+        description: "Number of sub-swaps planned, for streaming swaps."
       - name: tx_type
         description: "{{ doc('tx_type') }}"
       - name: memo
         description: "{{ doc('memo') }}"
   - name: events__switches
-    description: "One row per `switch` event: non-native RUNE (BEP2 or ERC20) upgraded to native RUNE."
+    description: "{{ doc('events__switches') }}"
+    config:
+      meta:
+        examples:
+          - title: "Switches per token, all time"
+            sql: |
+              select burn_asset, mint_asset, count(*) as switches,
+                     round(sum(mint_amount), 2) as minted,
+                     max(block_time) as last_switch
+              from events.switches
+              group by burn_asset, mint_asset
+              order by switches desc
+              limit 10;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -1229,21 +1724,41 @@ models:
       - name: from_address
         description: "{{ doc('from_address') }}"
       - name: to_address
-        description: "{{ doc('to_address') }}"
+        description: "THORChain address that received the minted token."
       - name: burn_asset
-        description: "Non-native RUNE burned."
+        description: "Token burned on its own chain."
       - name: burn_amount
-        description: "Amount burned, real units."
+        description: "Amount burned."
       - name: burn_amount_e8
-        description: "`burn_amount` as a raw chain integer (1e-8 units)."
+        description: "`burn_amount` as a raw integer (1e-8 units)."
       - name: mint_asset
-        description: "Native asset minted."
+        description: "Native THORChain token minted."
       - name: mint_amount
-        description: "Native RUNE minted, real units."
+        description: "Amount minted."
       - name: mint_amount_e8
-        description: "`mint_amount` as a raw chain integer (1e-8 units)."
+        description: "`mint_amount` as a raw integer (1e-8 units)."
   - name: events__tcy_claims
-    description: "One row per `tcy_claim` event: TCY claimed by a THORFi creditor."
+    description: "{{ doc('events__tcy_claims') }}"
+    config:
+      meta:
+        examples:
+          - title: "Latest TCY claims"
+            sql: |
+              select block_time, asset, round(amount, 2) as tcy,
+                     rune_address, l1_address
+              from events.tcy_claims
+              where block_time >= now() - interval '30 days'
+              order by block_time desc
+              limit 10;
+          - title: "TCY claimed per asset, last 90 days"
+            sql: |
+              select asset, count(*) as claims,
+                     round(sum(amount), 2) as tcy
+              from events.tcy_claims
+              where block_time >= now() - interval '90 days'
+              group by asset
+              order by tcy desc
+              limit 10;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -1257,19 +1772,30 @@ models:
       - name: tx_id
         description: "{{ doc('tx_id') }}"
       - name: rune_address
-        description: "{{ doc('rune_address') }}"
+        description: "THORChain (`thor1…`) address that receives the TCY."
       - name: l1_address
         description: "Address on the asset's own chain the claim is for."
       - name: asset
         description: "Asset the claim relates to."
       - name: amount
-        description: "TCY claimed, real units."
+        description: "TCY claimed."
       - name: amount_e8
-        description: "`amount` as a raw chain integer (1e-8 units)."
+        description: "`amount` as a raw integer (1e-8 units)."
       - name: memo
         description: "{{ doc('memo') }}"
   - name: events__tcy_distributions
-    description: "One row per `tcy_distribution` event: RUNE paid to a TCY staker."
+    description: "{{ doc('events__tcy_distributions') }}"
+    config:
+      meta:
+        examples:
+          - title: "RUNE paid to TCY stakers per day, last 30 days"
+            sql: |
+              select (block_time at time zone 'UTC')::date as day, count(distinct rune_address) as stakers,
+                     round(sum(amount), 2) as rune_paid
+              from events.tcy_distributions
+              where block_time >= now() - interval '30 days'
+              group by day
+              order by day;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -1281,13 +1807,23 @@ models:
       - name: block_time
         description: "{{ doc('block_time') }}"
       - name: rune_address
-        description: "{{ doc('rune_address') }}"
+        description: "TCY staker that received the RUNE."
       - name: amount
-        description: "RUNE paid, real units."
+        description: "RUNE paid, in real units."
       - name: amount_e8
-        description: "`amount` as a raw chain integer (1e-8 units)."
+        description: "`amount` as a raw integer (1e-8 units)."
   - name: events__tcy_stakes
-    description: "One row per `tcy_stake` event: TCY staked."
+    description: "{{ doc('events__tcy_stakes') }}"
+    config:
+      meta:
+        examples:
+          - title: "Largest TCY stakes, last 7 days"
+            sql: |
+              select block_time, rune_address, round(amount, 2) as tcy, tx_id
+              from events.tcy_stakes
+              where block_time >= now() - interval '7 days'
+              order by amount desc
+              limit 10;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -1301,15 +1837,32 @@ models:
       - name: tx_id
         description: "{{ doc('tx_id') }}"
       - name: rune_address
-        description: "{{ doc('rune_address') }}"
+        description: "Address that staked the TCY."
       - name: amount
-        description: "TCY staked, real units."
+        description: "TCY staked, in real units."
       - name: amount_e8
-        description: "`amount` as a raw chain integer (1e-8 units)."
+        description: "`amount` as a raw integer (1e-8 units)."
       - name: memo
         description: "{{ doc('memo') }}"
   - name: events__tcy_unstakes
-    description: "One row per `tcy_unstake` event: TCY unstaked."
+    description: "{{ doc('events__tcy_unstakes') }}"
+    config:
+      meta:
+        examples:
+          - title: "TCY staked and unstaked per day, last 30 days"
+            sql: |
+              select day, sum(staked) as staked, sum(unstaked) as unstaked
+              from (
+                  select (block_time at time zone 'UTC')::date as day, round(amount, 2) as staked, 0 as unstaked
+                  from events.tcy_stakes
+                  where block_time >= now() - interval '30 days'
+                  union all
+                  select (block_time at time zone 'UTC')::date, 0, round(amount, 2)
+                  from events.tcy_unstakes
+                  where block_time >= now() - interval '30 days'
+              ) as flows
+              group by day
+              order by day;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -1323,15 +1876,27 @@ models:
       - name: tx_id
         description: "{{ doc('tx_id') }}"
       - name: rune_address
-        description: "{{ doc('rune_address') }}"
+        description: "Address that unstaked the TCY."
       - name: amount
-        description: "TCY unstaked, real units."
+        description: "TCY unstaked, in real units."
       - name: amount_e8
-        description: "`amount` as a raw chain integer (1e-8 units)."
+        description: "`amount` as a raw integer (1e-8 units)."
       - name: memo
         description: "{{ doc('memo') }}"
   - name: events__thorname_changes
-    description: "One row per `thorname` event: a THORName registered, renewed or changed."
+    description: "{{ doc('events__thorname_changes') }}"
+    config:
+      meta:
+        examples:
+          - title: "THORNames registered (new or after expiry), last 30 days"
+            sql: |
+              select block_time, thorname, chain, owner_address,
+                     registration_fee, round(fund_amount, 2) as fund_amount
+              from events.thorname_changes
+              where block_time >= now() - interval '30 days'
+                and registration_fee > 0
+              order by block_time desc
+              limit 10;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -1353,26 +1918,36 @@ models:
       - name: address
         description: "Address the THORName points to on `chain`."
       - name: owner_address
-        description: "Owner of the THORName."
+        description: "THORChain address that owns the THORName."
       - name: sender_address
         description: "Address that sent the transaction."
       - name: expiry_block_height
         description: "Block height at which the THORName expires."
       - name: registration_fee
-        description: "Registration fee paid, in RUNE."
+        description: "RUNE paid as the registration fee: above 0 when the name is new, or registered again after it expired."
       - name: registration_fee_e8
-        description: "`registration_fee` as a raw chain integer (1e-8 units)."
+        description: "`registration_fee` as a raw integer (1e-8 units)."
       - name: fund_amount
-        description: "RUNE paid towards the THORName's expiry, real units."
+        description: "RUNE paid towards the THORName's expiry, in real units."
       - name: fund_amount_e8
-        description: "`fund_amount` as a raw chain integer (1e-8 units)."
+        description: "`fund_amount` as a raw integer (1e-8 units)."
       - name: memo
         description: "{{ doc('memo') }}"
   - name: events__trade_account_deposits
     config:
       # Its tests scan the whole table: they run in the daily checks, not in hourly runs.
       tags: ['heavy']
-    description: "One row per `trade_account_deposit` event: an asset deposited into a trade account."
+      meta:
+        examples:
+          - title: "Trade account deposits per asset, last 24 hours"
+            sql: |
+              select asset, count(*) as deposits, round(sum(amount), 4) as amount
+              from events.trade_account_deposits
+              where block_time >= now() - interval '1 day'
+              group by asset
+              order by deposits desc
+              limit 10;
+    description: "{{ doc('events__trade_account_deposits') }}"
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -1386,20 +1961,31 @@ models:
       - name: tx_id
         description: "{{ doc('tx_id') }}"
       - name: asset
-        description: "{{ doc('asset') }}"
+        description: "Trade asset deposited, e.g. `BTC~BTC`."
       - name: amount
-        description: "Amount deposited, real units."
+        description: "Amount deposited, in real units."
       - name: amount_e8
-        description: "`amount` as a raw chain integer (1e-8 units)."
+        description: "`amount` as a raw integer (1e-8 units)."
       - name: asset_address
         description: "{{ doc('asset_address') }}"
       - name: rune_address
-        description: "{{ doc('rune_address') }}"
+        description: "THORChain address of the trade account."
   - name: events__trade_account_withdrawals
     config:
       # Its tests scan the whole table: they run in the daily checks, not in hourly runs.
       tags: ['heavy']
-    description: "One row per `trade_account_withdraw` event: an asset withdrawn from a trade account."
+      meta:
+        examples:
+          - title: "Accounts withdrawing the most often, last 24 hours"
+            sql: |
+              select rune_address, count(*) as withdrawals,
+                     count(distinct asset) as assets
+              from events.trade_account_withdrawals
+              where block_time >= now() - interval '1 day'
+              group by rune_address
+              order by withdrawals desc
+              limit 10;
+    description: "{{ doc('events__trade_account_withdrawals') }}"
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -1413,20 +1999,27 @@ models:
       - name: tx_id
         description: "{{ doc('tx_id') }}"
       - name: asset
-        description: "{{ doc('asset') }}"
+        description: "Trade asset withdrawn, e.g. `BTC~BTC`."
       - name: amount
-        description: "Amount withdrawn, real units."
+        description: "Amount withdrawn, in real units."
       - name: amount_e8
-        description: "`amount` as a raw chain integer (1e-8 units)."
+        description: "`amount` as a raw integer (1e-8 units)."
       - name: asset_address
         description: "{{ doc('asset_address') }}"
       - name: rune_address
-        description: "{{ doc('rune_address') }}"
+        description: "THORChain address of the trade account."
   - name: events__transfers
     config:
       # Its tests scan the whole table: they run in the daily checks, not in hourly runs.
       tags: ['heavy']
-    description: "One row per `transfer` event: a movement of a native THORChain asset between addresses or modules."
+      meta:
+        examples:
+          - title: "A few rows (in no particular order)"
+            sql: |
+              select block_time, from_address, to_address, asset, amount
+              from events.transfers
+              limit 10;
+    description: "{{ doc('events__transfers') }}"
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -1440,17 +2033,36 @@ models:
       - name: block_time
         description: "{{ doc('block_time') }}"
       - name: from_address
-        description: "{{ doc('from_address') }}"
+        description: "Address or module the asset left."
       - name: to_address
-        description: "{{ doc('to_address') }}"
+        description: "Address or module the asset went to."
       - name: asset
         description: "{{ doc('asset') }}"
       - name: amount
         description: "{{ doc('amount') }}"
       - name: amount_e8
-        description: "`amount` as a raw chain integer (1e-8 units)."
+        description: "`amount` as a raw integer (1e-8 units)."
   - name: events__tss_keygen_failures
-    description: "One row per `tss_keygen_failure` event: a vault keygen that failed."
+    description: "{{ doc('events__tss_keygen_failures') }}"
+    config:
+      meta:
+        examples:
+          - title: "Latest keygen failures"
+            sql: |
+              select block_time, fail_reason,
+                     cardinality(blamed_node_addresses) as nodes_blamed, keygen_block_height
+              from events.tss_keygen_failures
+              order by block_time desc
+              limit 10;
+          - title: "Nodes blamed most often, last 90 days"
+            sql: |
+              select node_address, count(*) as failures
+              from events.tss_keygen_failures,
+                   unnest(blamed_node_addresses) as node_address
+              where block_time >= now() - interval '90 days'
+              group by node_address
+              order by failures desc
+              limit 10;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -1466,13 +2078,30 @@ models:
       - name: is_unicast
         description: "True when the failure happened in a unicast round."
       - name: blamed_node_addresses
-        description: "Nodes blamed for the failure."
+        description: "Addresses of the nodes blamed for the failure (an array)."
       - name: round
-        description: "Keygen round that failed."
+        description: "Keygen round that failed, when recorded."
       - name: keygen_block_height
         description: "Block height of the keygen."
   - name: events__tss_keygen_successes
-    description: "One row per `tss_keygen_success` event: a new vault key generated."
+    description: "{{ doc('events__tss_keygen_successes') }}"
+    config:
+      meta:
+        examples:
+          - title: "Latest vault keygens"
+            sql: |
+              select block_time, vault_pubkey,
+                     cardinality(member_pubkeys) as members, keygen_block_height
+              from events.tss_keygen_successes
+              order by block_time desc
+              limit 10;
+          - title: "Vault keygens per month, last 12 months"
+            sql: |
+              select date_trunc('month', block_time) as month, count(*) as keygens
+              from events.tss_keygen_successes
+              where block_time >= now() - interval '12 months'
+              group by month
+              order by month;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -1486,11 +2115,21 @@ models:
       - name: vault_pubkey
         description: "{{ doc('vault_pubkey') }}"
       - name: member_pubkeys
-        description: "Public keys of the nodes in the new vault."
+        description: "Members of the new vault (an array; recent rows hold node `thor1…` addresses)."
       - name: keygen_block_height
         description: "Block height of the keygen."
   - name: events__vault_activations
-    description: "One row per `ActiveVault` event: an Asgard vault activated."
+    description: "{{ doc('events__vault_activations') }}"
+    config:
+      meta:
+        examples:
+          - title: "Latest churns and the vaults they activated"
+            sql: |
+              select block_height, block_time, count(*) as vaults_activated
+              from events.vault_activations
+              group by block_height, block_time
+              order by block_height desc
+              limit 10;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -1502,9 +2141,19 @@ models:
       - name: block_time
         description: "{{ doc('block_time') }}"
       - name: vault_pubkey
-        description: "{{ doc('vault_pubkey') }}"
+        description: "Public key of the vault activated."
   - name: events__vault_deactivations
-    description: "One row per `InactiveVault` event: an Asgard vault retired."
+    description: "{{ doc('events__vault_deactivations') }}"
+    config:
+      meta:
+        examples:
+          - title: "Vaults retired in the last 90 days"
+            sql: |
+              select block_time, block_height, vault_pubkey
+              from events.vault_deactivations
+              where block_time >= now() - interval '90 days'
+              order by block_height desc
+              limit 10;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -1516,4 +2165,4 @@ models:
       - name: block_time
         description: "{{ doc('block_time') }}"
       - name: vault_pubkey
-        description: "{{ doc('vault_pubkey') }}"
+        description: "Public key of the vault retired."

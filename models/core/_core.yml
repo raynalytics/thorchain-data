@@ -2,20 +2,41 @@ version: 2
 
 models:
   - name: core__affiliate_fees
-    description: "One row per affiliate fee on a swap. Since affiliate fee events exist, one row per `affiliate_fee` event. Before that, one row per affiliate named in a user swap's memo with a fee rate above zero: the RUNE produced by the fee leg THORChain swapped in the user's transaction, or for swaps from RUNE or synths the amount THORChain sent the affiliate. Where neither is found, an estimate of basis points × the swap's input value (`is_estimated`). Swaps from trade assets before affiliate fee events exist have no row: THORNode's payment failed and no fee was taken."
+    description: "{{ doc('core__affiliate_fees') }}"
     data_tests:
       - unique_key:
           arguments:
             columns: [event_id, affiliate]
+    config:
+      meta:
+        examples:
+          - title: "Top affiliates by fees yesterday"
+            sql: |
+              select affiliate, count(*) as fees,
+                     round(sum(affiliate_fee_usd)) as fees_usd
+              from core.affiliate_fees
+              where day = current_date - 1
+              group by affiliate
+              order by fees_usd desc nulls last
+              limit 10;
+          - title: "One affiliate's fees per day, last 30 days"
+            sql: |
+              select day, count(*) as fees,
+                     round(sum(affiliate_fee), 2) as fees_rune,
+                     round(sum(affiliate_fee_usd)) as fees_usd
+              from core.affiliate_fees
+              where affiliate = 't1' and day >= current_date - 30
+              group by day
+              order by day;
     columns:
       - name: event_id
-        description: "Midgard's identifier for the `affiliate_fee` event; before those exist, the event of the fee leg or of the RUNE payment, or for estimated fees of the swap's first leg."
+        description: "Midgard's id of the fee's event; for older swaps, of the fee leg, the payment or the swap."
         data_tests:
           - not_null
       - name: block_height
-        description: "Block height of `event_id`."
+        description: "{{ doc('block_height') }}"
       - name: block_time
-        description: "Time of `event_id`, UTC."
+        description: "{{ doc('block_time') }}"
       - name: day
         description: "{{ doc('day') }}"
       - name: tx_id
@@ -25,59 +46,64 @@ models:
         data_tests:
           - not_null
       - name: thorname
-        description: "Affiliate's THORName, if it has one. Before affiliate fee events exist, the memo's affiliate when it is not a THORChain address."
+        description: "Affiliate's THORName, if it has one."
       - name: affiliate_address
-        description: "THORChain address the fee is paid to. Before affiliate fee events exist, the memo's affiliate when it is a THORChain address."
+        description: "THORChain address the fee is paid to."
       - name: affiliate_fee_bps
         description: "Affiliate fee rate, in basis points."
       - name: asset
-        description: "Asset the fee was taken in. Before affiliate fee events exist, the swap's input asset."
+        description: "Asset the fee was taken in."
       - name: gross_amount
-        description: "Swap amount the fee was taken from, real units of `asset`. Before affiliate fee events exist, the user's full input (for swaps from RUNE, the amount deposited); for estimated fees, the swapped input."
+        description: "Amount the fee was taken from, in `asset`."
       - name: gross_amount_e8
-        description: "`gross_amount` as a raw chain integer (1e-8 units)."
+        description: "`gross_amount` as a raw integer (1e-8 units)."
       - name: fee_amount
-        description: "Fee taken, real units of `asset`. Before affiliate fee events exist, what the fee leg sold, or for swaps from RUNE or synths floor(basis points × deposit / 10000) as THORNode computes it (equal to the amount paid, except early versions that deducted the network fee from the payment); for estimated fees, basis points × `gross_amount`."
+        description: "Fee taken, in `asset`."
       - name: fee_amount_e8
-        description: "`fee_amount` as a raw chain integer (1e-8 units)."
+        description: "`fee_amount` as a raw integer (1e-8 units)."
         data_tests:
           - not_negative
       - name: affiliate_fee
-        description: "Fee in RUNE. Before affiliate fee events exist, the RUNE the fee leg produced, or for swaps from RUNE or synths the amount paid to the affiliate (synths valued at the pool price in the block); for estimated fees, basis points × the swap's input value in RUNE."
+        description: "Fee in RUNE."
       - name: affiliate_fee_e8
-        description: "`affiliate_fee` as a raw chain integer (1e-8 units)."
+        description: "`affiliate_fee` as a raw integer (1e-8 units)."
         data_tests:
           - not_negative
       - name: affiliate_fee_usd
-        description: "`affiliate_fee` in USD, priced at the block of the event."
+        description: "`affiliate_fee` in USD at the block of the event."
       - name: is_estimated
-        description: "True when the fee is estimated from the swap memo: before affiliate fee events exist, for swaps where neither a fee leg nor a payment was found."
+        description: "True when the fee is estimated from the memo's basis points (some older swaps)."
       - name: memo
         description: "{{ doc('memo') }}"
   - name: core__affiliate_payouts
-    description: >-
-      One row per payment of affiliate fees: what each affiliate was paid, in which asset, to which address
-      and when. Where `core.affiliate_fees` records the fee each swap credited to an affiliate, this records
-      the payments that left THORChain's modules. `direct`: a fee paid at once, with the swap that charged it,
-      to the affiliate's THORChain address, in RUNE (before affiliate fee events exist, fees on swaps from
-      synths were paid in the synth). `preferred_asset`: since July 2023, the fees of THORNames with a
-      preferred asset go to the affiliate collector module instead, which swaps a THORName's RUNE to its
-      preferred asset once enough has accrued (swap memo `THOR-PREFERRED-ASSET-<name>`) and pays it to the
-      THORName's alias on that asset's chain; one row per outbound of that swap. Such payouts come after the
-      fees they pay, and their RUNE can include revenue share that the reserve
-      credits to a THORName in the collector, which is not an affiliate fee. Fees with no payment found have
-      no row: estimated fees in `core.affiliate_fees`, under 400 small fees before affiliate fee events exist,
-      and since then about 18,000 fees worth about 570 RUNE in all (most before mid-2025, some from trade
-      and secured assets). Paid per day and address:
-      `select day, affiliate, asset, to_address, sum(amount) as amount, sum(rune_amount_usd) as value_usd
-      from core.affiliate_payouts group by day, affiliate, asset, to_address`.
+    description: "{{ doc('core__affiliate_payouts') }}"
     data_tests:
       - unique_key:
           arguments:
             columns: [event_id, to_address, asset]
+    config:
+      meta:
+        examples:
+          - title: "Paid per affiliate, last 30 days"
+            sql: |
+              select affiliate, payout_type, count(*) as payouts,
+                     round(sum(rune_amount_usd)) as paid_usd
+              from core.affiliate_payouts
+              where day >= current_date - 30
+              group by affiliate, payout_type
+              order by paid_usd desc nulls last
+              limit 10;
+          - title: "Latest payouts in a preferred asset"
+            sql: |
+              select block_time, affiliate, asset, amount,
+                     round(rune_amount_usd) as paid_usd, to_address
+              from core.affiliate_payouts
+              where day >= current_date - 7 and payout_type = 'preferred_asset'
+              order by block_time desc
+              limit 10;
     columns:
       - name: event_id
-        description: "Midgard's identifier for the payment: its outbound event, or for fees paid before affiliate fee events exist, the transfer from the Asgard module."
+        description: "Midgard's id of the payment's outbound event; for older fees, of the transfer."
         data_tests:
           - not_null
       - name: block_height
@@ -89,40 +115,58 @@ models:
       - name: day
         description: "{{ doc('day') }}"
       - name: payout_type
-        description: "`direct` (paid with the swap that charged the fee) or `preferred_asset` (paid by the affiliate collector's swap to the THORName's preferred asset)."
+        description: "`direct` (paid with the swap that charged the fee) or `preferred_asset` (paid by a swap to the THORName's preferred asset)."
         data_tests:
           - not_null
           - accepted_values:
               arguments:
                 values: ['direct', 'preferred_asset']
       - name: tx_id
-        description: "For `direct`, hash of the swap's inbound transaction that charged the fee (as in `core.affiliate_fees`); for `preferred_asset`, id of the affiliate collector's swap (the outbound's `in_tx_id`)."
+        description: "For `direct`, the inbound transaction of the swap that charged the fee; for `preferred_asset`, the collector's swap."
       - name: affiliate
-        description: "{{ doc('affiliate') }} For `preferred_asset`, the THORName in the swap's memo."
+        description: "{{ doc('affiliate') }}"
         data_tests:
           - not_null
       - name: thorname
-        description: "Affiliate's THORName, if it has one (as written in the swap memo before affiliate fee events exist)."
+        description: "Affiliate's THORName, if it has one."
       - name: asset
-        description: "{{ doc('asset') }} Asset paid."
+        description: "Asset paid."
       - name: amount
-        description: "Amount paid, real units of `asset`."
+        description: "Amount paid, in `asset`."
       - name: amount_e8
-        description: "`amount` as a raw chain integer (1e-8 units)."
+        description: "`amount` as a raw integer (1e-8 units)."
         data_tests:
           - not_negative
       - name: to_address
-        description: "Address paid: the affiliate's THORChain address, or for `preferred_asset` the THORName's alias on the preferred asset's chain."
+        description: "Address paid: the affiliate's THORChain address, or its alias on the preferred asset's chain."
       - name: rune_amount
-        description: "Value paid in RUNE: for `direct`, the RUNE paid (for synths, the fee in RUNE as `core.affiliate_fees` values it); for `preferred_asset`, the RUNE the collector swapped, before the swap's slip and liquidity fee."
+        description: "Value paid, in RUNE (for `preferred_asset`, the RUNE swapped)."
       - name: rune_amount_e8
-        description: "`rune_amount` as a raw chain integer (1e-8 units)."
+        description: "`rune_amount` as a raw integer (1e-8 units)."
         data_tests:
           - not_negative
       - name: rune_amount_usd
-        description: "`rune_amount` in USD, priced at the block of the payment."
+        description: "`rune_amount` in USD at the block of the payment."
   - name: core__blocks
-    description: "One row per indexed block."
+    description: "{{ doc('core__blocks') }}"
+    config:
+      meta:
+        examples:
+          - title: "First and last block of yesterday"
+            sql: |
+              select min(block_height) as first_block,
+                     max(block_height) as last_block,
+                     count(*) as blocks
+              from core.blocks
+              where day = current_date - 1;
+          - title: "Blocks per day and average block time, last 7 days"
+            sql: |
+              select day, count(*) as blocks,
+                     round(86400.0 / count(*), 2) as seconds_per_block
+              from core.blocks
+              where day >= current_date - 7 and day < current_date
+              group by day
+              order by day;
     columns:
       - name: block_height
         description: "{{ doc('block_height') }}"
@@ -139,7 +183,27 @@ models:
     config:
       # Its tests scan the whole table: they run in the daily checks, not in hourly runs.
       tags: ['heavy']
-    description: "One row per block: liquidity fees, block rewards and earnings, as Midgard's earnings history defines them."
+      meta:
+        examples:
+          - title: "Earnings per hour, last 24 hours"
+            sql: |
+              select date_trunc('hour', block_time) as hour,
+                     round(sum(liquidity_fee_usd)) as liquidity_fees_usd,
+                     round(sum(block_rewards_usd)) as block_rewards_usd,
+                     round(sum(earnings_usd)) as earnings_usd
+              from core.earnings
+              where day >= current_date - 1 and block_time >= now() - interval '1 day'
+              group by hour
+              order by hour;
+          - title: "Earnings per day, last 7 days"
+            sql: |
+              select day, round(sum(earnings), 2) as earnings_rune,
+                     round(sum(earnings_usd)) as earnings_usd
+              from core.earnings
+              where day >= current_date - 7
+              group by day
+              order by day;
+    description: "{{ doc('core__earnings') }}"
     columns:
       - name: block_height
         description: "{{ doc('block_height') }}"
@@ -153,47 +217,69 @@ models:
       - name: liquidity_fee
         description: "{{ doc('liquidity_fee') }}"
       - name: liquidity_fee_e8
-        description: "`liquidity_fee` as a raw chain integer (1e-8 units)."
+        description: "`liquidity_fee` as a raw integer (1e-8 units)."
         data_tests:
           - not_negative
       - name: liquidity_fee_usd
-        description: "`liquidity_fee` in USD, priced at the block of the event."
+        description: "`liquidity_fee` in USD at the block of the event."
       - name: pool_rewards
         description: "{{ doc('pool_rewards') }}"
       - name: pool_rewards_e8
-        description: "`pool_rewards` as a raw chain integer (1e-8 units)."
+        description: "`pool_rewards` as a raw integer (1e-8 units)."
       - name: pool_rewards_usd
-        description: "`pool_rewards` in USD, priced at the block of the event."
+        description: "`pool_rewards` in USD at the block of the event."
       - name: bond_rewards
         description: "{{ doc('bond_rewards') }}"
       - name: bond_rewards_e8
-        description: "`bond_rewards` as a raw chain integer (1e-8 units)."
+        description: "`bond_rewards` as a raw integer (1e-8 units)."
         data_tests:
           - not_negative
       - name: bond_rewards_usd
-        description: "`bond_rewards` in USD, priced at the block of the event."
+        description: "`bond_rewards` in USD at the block of the event."
       - name: block_rewards
         description: "{{ doc('block_rewards') }}"
       - name: block_rewards_e8
-        description: "`block_rewards` as a raw chain integer (1e-8 units)."
+        description: "`block_rewards` as a raw integer (1e-8 units)."
       - name: block_rewards_usd
-        description: "`block_rewards` in USD, priced at the block of the event."
+        description: "`block_rewards` in USD at the block of the event."
       - name: liquidity_earnings
         description: "{{ doc('liquidity_earnings') }}"
       - name: liquidity_earnings_e8
-        description: "`liquidity_earnings` as a raw chain integer (1e-8 units)."
+        description: "`liquidity_earnings` as a raw integer (1e-8 units)."
       - name: liquidity_earnings_usd
-        description: "`liquidity_earnings` in USD, priced at the block of the event."
+        description: "`liquidity_earnings` in USD at the block of the event."
       - name: earnings
         description: "{{ doc('earnings') }}"
       - name: earnings_e8
-        description: "`earnings` as a raw chain integer (1e-8 units)."
+        description: "`earnings` as a raw integer (1e-8 units)."
       - name: earnings_usd
-        description: "`earnings` in USD, priced at the block of the event."
+        description: "`earnings` in USD at the block of the event."
       - name: rune_price_usd
         description: "{{ doc('rune_price_usd') }}"
   - name: core__liquidity_actions
-    description: "One row per liquidity add or withdrawal, with USD values."
+    description: "{{ doc('core__liquidity_actions') }}"
+    config:
+      meta:
+        examples:
+          - title: "Net liquidity flow per pool, last 7 days"
+            sql: |
+              select pool,
+                     round(sum(total_value_usd) filter (where action = 'add')) as added_usd,
+                     round(sum(total_value_usd) filter (where action = 'withdraw')) as withdrawn_usd,
+                     round(sum(case when action = 'add' then total_value_usd else -total_value_usd end)) as net_usd
+              from core.liquidity_actions
+              where day >= current_date - 7
+              group by pool
+              order by net_usd desc nulls last
+              limit 10;
+          - title: "Largest withdrawals yesterday"
+            sql: |
+              select block_time, pool, round(total_value_usd) as value_usd,
+                     basis_points, rune_address, asset_address
+              from core.liquidity_actions
+              where day = current_date - 1 and action = 'withdraw'
+              order by total_value_usd desc nulls last
+              limit 10;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -213,27 +299,27 @@ models:
       - name: pool
         description: "{{ doc('pool') }}"
       - name: tx_id
-        description: "Hash of the add (asset side if both sides were sent) or withdrawal transaction."
+        description: "Hash of the add (its asset side when both sides were sent) or of the withdrawal."
       - name: rune_address
         description: "Provider's THORChain address, where known."
       - name: asset_address
         description: "Provider's address on the asset's chain, where known."
       - name: rune_amount
-        description: "RUNE added or paid out, real units."
+        description: "RUNE added or paid out."
       - name: rune_amount_e8
-        description: "`rune_amount` as a raw chain integer (1e-8 units)."
+        description: "`rune_amount` as a raw integer (1e-8 units)."
         data_tests:
           - not_negative
       - name: rune_amount_usd
-        description: "`rune_amount` in USD, priced at the block of the event."
+        description: "`rune_amount` in USD at the block of the event."
       - name: asset_amount
-        description: "Asset added or paid out, real units."
+        description: "Asset added or paid out."
       - name: asset_amount_e8
-        description: "`asset_amount` as a raw chain integer (1e-8 units)."
+        description: "`asset_amount` as a raw integer (1e-8 units)."
         data_tests:
           - not_negative
       - name: asset_amount_usd
-        description: "`asset_amount` in USD, priced at the block of the event."
+        description: "`asset_amount` in USD at the block of the event."
       - name: total_value_usd
         description: "`rune_amount_usd` + `asset_amount_usd`."
       - name: liquidity_units_change
@@ -241,17 +327,37 @@ models:
       - name: basis_points
         description: "For withdrawals, the share of the position withdrawn, in basis points (10000 = all)."
       - name: asymmetry
-        description: "For withdrawals, the asymmetry: 0 for both sides, towards -1 or 1 for one side."
+        description: "For withdrawals, how one-sided it was: 0 for both sides, towards -1 or 1 for one side."
       - name: impermanent_loss_protection
         description: "Impermanent loss protection paid on a withdrawal, in RUNE."
       - name: impermanent_loss_protection_e8
-        description: "`impermanent_loss_protection` as a raw chain integer (1e-8 units)."
+        description: "`impermanent_loss_protection` as a raw integer (1e-8 units)."
       - name: impermanent_loss_protection_usd
-        description: "`impermanent_loss_protection` in USD, priced at the block of the event."
+        description: "`impermanent_loss_protection` in USD at the block of the event."
       - name: memo
         description: "{{ doc('memo') }}"
   - name: core__node_status_changes
-    description: "One row per node status change (one `UpdateNodeAccountStatus` event)."
+    description: "{{ doc('core__node_status_changes') }}"
+    config:
+      meta:
+        examples:
+          - title: "Latest churns: nodes in and out"
+            sql: |
+              select block_time, block_height,
+                     count(*) filter (where active_node_change = 1) as nodes_in,
+                     count(*) filter (where active_node_change = -1) as nodes_out
+              from core.node_status_changes
+              where active_node_change <> 0
+              group by block_time, block_height
+              order by block_height desc
+              limit 10;
+          - title: "Status changes, last 30 days"
+            sql: |
+              select block_time, node_address, previous_status, status
+              from core.node_status_changes
+              where day >= current_date - 30
+              order by block_height desc
+              limit 10;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -271,19 +377,41 @@ models:
       - name: status
         description: "Status after the change."
       - name: active_node_change
-        description: "+1 when the node became Active, -1 when it stopped being Active, otherwise 0."
+        description: "+1 when the node became `Active`, -1 when it stopped being `Active`, otherwise 0."
   - name: core__pool_depths
     config:
       # Its tests scan the whole table: they run in the daily checks, not in hourly runs.
       tags: ['heavy']
-    description: >-
-      One row per pool per block in which the pool's depths changed: the depths at the end of that block.
-      Derived asset pools (THOR.BTC, THOR.TOR and the like) are left out: they are virtual, never hold
-      liquidity, and Midgard does not track their depths (it leaves them out of its own API too).
-      THORChain's own tokens with real pools, such as THOR.TCY and THOR.RUJI, are kept. Depths are as
-      Midgard records them, which leaves a few small negative values in two dead pools: BNB.BNB after
-      BNB Beacon Chain was delisted in March 2024 (gas events kept moving the emptied pool, to at most
-      -0.21 BNB) and the Terra pools after the June 2022 collapse. The not-negative tests leave out only these.
+      meta:
+        examples:
+          - title: "BTC pool depth and price, latest blocks"
+            sql: |
+              select block_time, round(asset_depth, 2) as btc_depth,
+                     round(rune_depth) as rune_depth,
+                     round(asset_price_usd) as btc_price_usd
+              from core.pool_depths
+              where pool = 'BTC.BTC'
+                and block_height >= (select min(block_height) from core.blocks where day = current_date - 1)
+              order by block_height desc
+              limit 10;
+          - title: "Current depth of the largest pools"
+            sql: |
+              select pools.pool, latest.block_time,
+                     round(latest.asset_depth, 2) as asset_depth,
+                     round(latest.rune_depth) as rune_depth,
+                     round(latest.asset_price, 4) as asset_price_rune
+              from daily.pools as pools
+              cross join lateral (
+                  select block_time, asset_depth, rune_depth, asset_price
+                  from core.pool_depths as depths
+                  where depths.pool = pools.pool
+                  order by depths.block_height desc
+                  limit 1
+              ) as latest
+              where pools.day = current_date - 1 and pools.asset_depth > 0
+              order by latest.rune_depth desc
+              limit 10;
+    description: "{{ doc('core__pool_depths') }}"
     data_tests:
       - unique_key:
           arguments:
@@ -302,25 +430,25 @@ models:
         data_tests:
           - not_null
       - name: asset_depth
-        description: "Asset held by the pool, real units."
+        description: "Asset held by the pool at the end of the block."
       - name: asset_depth_e8
-        description: "`asset_depth` as a raw chain integer (1e-8 units)."
+        description: "`asset_depth` as a raw integer (1e-8 units)."
         data_tests:
           - not_negative:
               config:
                 where: "not (pool = 'BNB.BNB' and day >= '2024-03-26') and not (pool like 'TERRA.%' and day >= '2022-06-16')"
       - name: rune_depth
-        description: "RUNE held by the pool, real units."
+        description: "RUNE held by the pool at the end of the block."
       - name: rune_depth_e8
-        description: "`rune_depth` as a raw chain integer (1e-8 units)."
+        description: "`rune_depth` as a raw integer (1e-8 units)."
         data_tests:
           - not_negative:
               config:
                 where: "not (pool = 'BNB.BNB' and day >= '2024-03-26') and not (pool like 'TERRA.%' and day >= '2022-06-16')"
       - name: synth_depth
-        description: "Synths of the pool's asset in circulation, real units."
+        description: "Synths of the pool's asset in circulation."
       - name: synth_depth_e8
-        description: "`synth_depth` as a raw chain integer (1e-8 units)."
+        description: "`synth_depth` as a raw integer (1e-8 units)."
         data_tests:
           - not_negative:
               config:
@@ -338,12 +466,25 @@ models:
               config:
                 where: "not (pool = 'BNB.BNB' and day >= '2024-03-26') and not (pool like 'TERRA.%' and day >= '2022-06-16')"
   - name: core__rune_price
-    description: >-
-      One row per block: RUNE's USD price at that block, as Midgard records it, except where Midgard's median
-      of anchor USD pools included a pool whose chain or trading was halted. Midgard never leaves out a halted
-      ETH pool and ignores halts set as a block height, so its price went stale during those halts (2021-07-22
-      to 10-21 most of all; 2026-11-01 and 02 5 to 17% high). Those blocks take the median of the anchor pools
-      that were not halted (`is_price_corrected`).
+    description: "{{ doc('core__rune_price') }}"
+    config:
+      meta:
+        examples:
+          - title: "RUNE price at the end of each day, last 30 days"
+            sql: |
+              select distinct on (day) day, round(rune_price_usd, 4) as rune_price_usd
+              from core.rune_price
+              where day >= current_date - 30
+              order by day, block_height desc;
+          - title: "Hourly RUNE price range, last 24 hours"
+            sql: |
+              select date_trunc('hour', block_time) as hour,
+                     round(min(rune_price_usd), 4) as low_usd,
+                     round(max(rune_price_usd), 4) as high_usd
+              from core.rune_price
+              where day >= current_date - 1 and block_time >= now() - interval '1 day'
+              group by hour
+              order by hour;
     columns:
       - name: block_height
         description: "{{ doc('block_height') }}"
@@ -359,14 +500,34 @@ models:
         data_tests:
           - not_negative
       - name: is_price_recorded
-        description: "False when Midgard had no usable price anchor in the block and the last recorded price is used."
+        description: "False when Midgard had no usable price in the block and the last recorded price is carried on."
       - name: is_price_corrected
-        description: "True for the blocks priced from the anchor pools that were not halted, in place of Midgard's price (before block 9,967,469, where every anchor pool was halted, the BNB.BUSD-BD1 pool's)."
+        description: "True when the price is the median of the anchor pools that were not halted, in place of Midgard's."
   - name: core__swap_legs
     config:
       # Its tests scan the whole table: they run in the daily checks, not in hourly runs.
       tags: ['heavy']
-    description: "One row per pool leg of a swap (one `swap` event), with volume and USD values. A swap routed through RUNE has two legs; streaming swaps have one or two per sub-swap."
+      meta:
+        examples:
+          - title: "Volume and fees per pool yesterday"
+            sql: |
+              select pool, count(*) as legs,
+                     round(sum(swap_volume_usd)) as volume_usd,
+                     round(sum(liquidity_fee_usd)) as fees_usd
+              from core.swap_legs
+              where day = current_date - 1
+              group by pool
+              order by volume_usd desc nulls last
+              limit 10;
+          - title: "Volume by leg type yesterday"
+            sql: |
+              select leg_type, count(*) as legs,
+                     round(sum(swap_volume_usd)) as volume_usd
+              from core.swap_legs
+              where day = current_date - 1
+              group by leg_type
+              order by volume_usd desc nulls last;
+    description: "{{ doc('core__swap_legs') }}"
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -388,9 +549,9 @@ models:
       - name: pool
         description: "{{ doc('pool') }}"
       - name: direction
-        description: "Direction of the leg: `rune_to_asset`, `asset_to_rune`, `rune_to_synth`, `synth_to_rune`, `rune_to_trade`, `trade_to_rune`, `rune_to_secured`, `secured_to_rune`, `rune_to_derived` or `derived_to_rune`."
+        description: "Direction of the leg, e.g. `rune_to_asset`, `asset_to_rune`, `rune_to_synth`, `trade_to_rune`."
       - name: leg_type
-        description: "What the leg is for. `user`: part of the user's swap. `affiliate_fee`: swaps an affiliate fee to RUNE inside the user's transaction; since affiliate fee events exist it sells exactly the fee of one `affiliate_fee` event, before that it sells the share of the input that the memo's basis points skim off. `internal`: a swap the protocol makes on its own account, with no transaction id or a protocol memo (affiliate fees converted to a THORName's preferred asset, stable reserve operations)."
+        description: "`user` (part of the user's swap), `affiliate_fee` (swaps an affiliate fee to RUNE) or `internal` (a swap the protocol makes on its own account)."
         data_tests:
           - not_null
           - accepted_values:
@@ -399,41 +560,41 @@ models:
       - name: from_address
         description: "{{ doc('from_address') }}"
       - name: to_address
-        description: "Inbound vault address the swap was sent to. The user's destination is in the memo."
+        description: "Inbound vault the swap was sent to; the user's destination is in the memo."
       - name: from_asset
-        description: "Asset going into the pool on this leg."
+        description: "Asset going into the pool."
       - name: from_amount
-        description: "Amount going into the pool, real units."
+        description: "Amount going into the pool."
       - name: from_amount_e8
-        description: "`from_amount` as a raw chain integer (1e-8 units)."
+        description: "`from_amount` as a raw integer (1e-8 units)."
         data_tests:
           - not_negative
       - name: from_amount_usd
-        description: "`from_amount` in USD, priced at the block of the event."
+        description: "`from_amount` in USD at the block of the event."
       - name: to_asset
-        description: "Asset coming out of the pool on this leg."
+        description: "Asset coming out of the pool."
       - name: to_amount
-        description: "Amount coming out of the pool after the liquidity fee, real units."
+        description: "Amount coming out of the pool, after the liquidity fee."
       - name: to_amount_e8
-        description: "`to_amount` as a raw chain integer (1e-8 units)."
+        description: "`to_amount` as a raw integer (1e-8 units)."
         data_tests:
           - not_negative
       - name: to_amount_usd
-        description: "`to_amount` in USD, priced at the block of the event."
+        description: "`to_amount` in USD at the block of the event."
       - name: liquidity_fee
         description: "{{ doc('liquidity_fee') }}"
       - name: liquidity_fee_e8
-        description: "`liquidity_fee` as a raw chain integer (1e-8 units)."
+        description: "`liquidity_fee` as a raw integer (1e-8 units)."
         data_tests:
           - not_negative
       - name: liquidity_fee_usd
-        description: "`liquidity_fee` in USD, priced at the block of the event."
+        description: "`liquidity_fee` in USD at the block of the event."
       - name: swap_slip_bps
-        description: "Price slip of the leg in basis points."
+        description: "Price slip of the leg, in basis points."
       - name: swap_volume
         description: "{{ doc('swap_volume') }}"
       - name: swap_volume_e8
-        description: "`swap_volume` as a raw chain integer (1e-8 units)."
+        description: "`swap_volume` as a raw integer (1e-8 units)."
         data_tests:
           - not_negative
       - name: swap_volume_usd
@@ -441,14 +602,11 @@ models:
       - name: is_streaming
         description: "True when the leg is part of a streaming swap."
       - name: streaming_count
-        description: "For streaming swaps, the number of the sub-swap this leg belongs to."
+        description: "For streaming swaps, the sub-swap this leg belongs to."
       - name: streaming_quantity
         description: "For streaming swaps, the number of sub-swaps planned."
       - name: asset_price_usd
-        description: >-
-          {{ doc('asset_price_usd') }} For a derived asset pool (THOR.BTC, THOR.TOR and the like), which has
-          no depths, the price the leg itself implies: its RUNE side (RUNE paid in less the liquidity fee,
-          or RUNE paid out plus the fee) divided by its asset amount.
+        description: "Price of the pool's asset in USD (for derived pools, the price the leg implies)."
       - name: rune_price_usd
         description: "{{ doc('rune_price_usd') }}"
       - name: tx_type
@@ -459,7 +617,26 @@ models:
     config:
       # Its tests scan the whole table: they run in the daily checks, not in hourly runs.
       tags: ['heavy']
-    description: "One row per user swap, however many pool legs or streaming sub-swaps it took: the `user` legs of one inbound transaction. Affiliate fee legs in the same transaction count towards the swap's volume, liquidity fee and leg count but not its amounts; internal legs are not part of any swap. A streaming swap still in progress shows its sub-swaps so far and is updated as it continues."
+      meta:
+        examples:
+          - title: "Largest swaps yesterday"
+            sql: |
+              select block_time, from_asset, to_asset,
+                     round(from_amount_usd) as amount_usd, status, tx_id
+              from core.swaps
+              where day = current_date - 1
+              order by from_amount_usd desc nulls last
+              limit 10;
+          - title: "Most traded pairs, last 7 days"
+            sql: |
+              select from_asset, to_asset, count(*) as swaps,
+                     round(sum(user_volume_usd)) as volume_usd
+              from core.swaps
+              where day >= current_date - 7
+              group by from_asset, to_asset
+              order by volume_usd desc nulls last
+              limit 10;
+    description: "{{ doc('core__swaps') }}"
     columns:
       - name: tx_id
         description: "{{ doc('tx_id') }}"
@@ -467,13 +644,13 @@ models:
           - unique
           - not_null
       - name: block_height
-        description: "Block height of the swap's first leg."
+        description: "Block of the swap's first leg."
       - name: block_time
         description: "Time of the swap's first leg, UTC."
       - name: day
         description: "UTC date of the swap's first leg."
       - name: end_block_height
-        description: "Block height of the swap's last leg."
+        description: "Block of the swap's last leg."
       - name: end_block_time
         description: "Time of the swap's last leg, UTC."
       - name: chain
@@ -481,83 +658,77 @@ models:
       - name: from_address
         description: "Address that sent the swap."
       - name: to_address
-        description: "Destination address from the swap memo."
+        description: "Destination address from the memo."
       - name: from_asset
-        description: "Asset the user swapped from."
+        description: "Asset swapped from."
       - name: from_amount
-        description: "Full amount the user sent to swap, before any affiliate fee, real units. Before affiliate fee events exist, the fee was taken from the input first: for inputs from other chains it was sold in its own leg, which is included; for RUNE and synths deposited on THORChain it was paid by transfer, and the fee taken (`core.affiliate_fees.fee_amount`, estimated where no payment was found) is added. Trade-asset inputs had no fee taken, so their amount is what left the trade account. Can differ slightly from Midgard's swap input, which leaves the transferred fee out."
+        description: "Amount sent to swap, before any affiliate fee."
       - name: from_amount_e8
-        description: "`from_amount` as a raw chain integer (1e-8 units)."
+        description: "`from_amount` as a raw integer (1e-8 units)."
         data_tests:
           - not_negative
       - name: from_amount_usd
-        description: "`from_amount` in USD, priced at the block of the event."
+        description: "`from_amount` in USD at the swap's block."
       - name: to_asset
-        description: "Asset the user swapped to."
+        description: "Asset swapped to."
       - name: to_amount
-        description: "Amount paid out by the pools on the user's legs, real units. Since affiliate fee events exist, the affiliate fee is taken from this amount afterwards."
+        description: "Amount the pools paid out on the user's legs."
       - name: to_amount_e8
-        description: "`to_amount` as a raw chain integer (1e-8 units)."
+        description: "`to_amount` as a raw integer (1e-8 units)."
         data_tests:
           - not_negative
       - name: to_amount_usd
-        description: "`to_amount` in USD, priced at the block of the event."
+        description: "`to_amount` in USD at the swap's block."
       - name: user_volume_usd
         description: "{{ doc('user_volume_usd') }}"
       - name: swap_volume
-        description: "Swap volume of the transaction's user and affiliate fee legs, in RUNE, every leg counted."
+        description: "Volume of the swap's user and affiliate fee legs in RUNE, every leg counted."
       - name: swap_volume_e8
-        description: "`swap_volume` as a raw chain integer (1e-8 units)."
+        description: "`swap_volume` as a raw integer (1e-8 units)."
         data_tests:
           - not_negative
       - name: swap_volume_usd
         description: "{{ doc('swap_volume_usd') }}"
       - name: liquidity_fee
-        description: "Liquidity fee charged on the transaction's user and affiliate fee legs, in RUNE."
+        description: "Liquidity fee on the swap's user and affiliate fee legs, in RUNE."
       - name: liquidity_fee_e8
-        description: "`liquidity_fee` as a raw chain integer (1e-8 units)."
+        description: "`liquidity_fee` as a raw integer (1e-8 units)."
         data_tests:
           - not_negative
       - name: liquidity_fee_usd
-        description: "`liquidity_fee` in USD, priced at the block of the event."
+        description: "`liquidity_fee` in USD at the swap's block."
       - name: liquidity_fee_bps
-        description: "Liquidity fee charged on the user's legs as a share of the input value, in basis points."
+        description: "Liquidity fee as a share of the input, in basis points."
       - name: affiliate
         description: "First affiliate of the swap."
       - name: affiliates
-        description: "All affiliates of the swap, in order (from affiliate fee events where present, otherwise from the memo)."
+        description: "All affiliates of the swap, in order."
       - name: memo_affiliates
-        description: >-
-          Every affiliate code in the swap's memo with its basis points, in memo order, 0-fee codes included: a JSON
-          array of `{"affiliate": code, "bps": n}` (fields 5 and 6 of the memo; `bps` is null where the memo gives
-          none). `affiliates` lists only the affiliates that were paid once fee events exist, so codes with 0 bps
-          (often a wallet or interface that takes no fee) appear only here. Swaps with a 0-fee code:
-          `memo_affiliates @> '[{"bps": 0}]'`; swaps naming a given code: `memo_affiliates @> '[{"affiliate": "-_"}]'`.
-          Null when the memo is not a swap memo or names no affiliate.
+        description: "Every affiliate code in the memo with its basis points, as a JSON array."
       - name: affiliate_fee_bps
         description: "Total affiliate fee rate, in basis points."
       - name: affiliate_fee
-        description: "Total affiliate fees on the swap, in RUNE."
+        description: "Total affiliate fee, in RUNE."
       - name: affiliate_fee_e8
-        description: "`affiliate_fee` as a raw chain integer (1e-8 units)."
+        description: "`affiliate_fee` as a raw integer (1e-8 units)."
       - name: affiliate_fee_usd
-        description: "`affiliate_fee` in USD, priced at the block of the event."
+        description: "`affiliate_fee` in USD at the swap's block."
       - name: is_affiliate_fee_estimated
-        description: "True when the affiliate fees are estimated from the memo (swaps before affiliate fee events exist where no fee payment was found); null when the swap has no affiliate fee."
+        description: "True when the affiliate fee is estimated from the memo (some older swaps)."
       - name: leg_count
-        description: "Number of pool legs in the transaction, affiliate fee legs included."
+        description: "Number of pool legs, affiliate fee legs included."
         data_tests:
           - not_negative
       - name: is_streaming
         description: "True for streaming swaps."
       - name: streaming_quantity
-        description: "For streaming swaps, the number of sub-swaps planned."
+        description: "Number of sub-swaps planned, for streaming swaps."
       - name: streaming_count
-        description: "Number of sub-swaps carried out so far, failed ones included (1 for a swap that is not streaming). From THORNode's result once a streaming swap has finished, otherwise from its latest leg."
+        description: "Number of sub-swaps carried out so far (1 for a swap that is not streaming)."
         data_tests:
           - not_negative
       - name: status
-        description: "`completed`: every sub-swap was carried out and the whole input swapped (always, for a swap that is not streaming). `partly_refunded`: a streaming swap that finished with part of the input not swapped (failed sub-swaps), which was refunded. `in_progress`: a streaming swap with sub-swaps still to come and no result from THORNode yet. Taken from THORNode's `streaming_swap` result, which it reports only for swaps of more than one sub-swap; a swap without one counts as completed when its last leg was the last planned sub-swap (most swaps since 2023 are streaming swaps of 1 sub-swap), and otherwise, before THORNode reported results (v1.117), as partly refunded."
+        description: "`completed`, `in_progress` (a streaming swap still running) or `partly_refunded`."
         data_tests:
           - not_null
           - accepted_values:

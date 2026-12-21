@@ -2,7 +2,25 @@ version: 2
 
 models:
   - name: legacy__loan_opens
-    description: "One row per `loan_open` event: a loan opened. Lending is retired; history only."
+    description: "{{ doc('legacy__loan_opens') }}"
+    config:
+      meta:
+        examples:
+          - title: "Loans opened per collateral asset"
+            sql: |
+              select collateral_asset, count(*) as loans,
+                     round(sum(collateral_deposited), 4) as collateral,
+                     round(sum(debt_issued)) as debt_issued_tor
+              from legacy.loan_opens
+              group by collateral_asset
+              order by debt_issued_tor desc;
+          - title: "Largest loans opened"
+            sql: |
+              select block_time, owner_address, collateral_asset,
+                     round(debt_issued) as debt_issued_tor, target_asset
+              from legacy.loan_opens
+              order by debt_issued desc
+              limit 10;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -20,19 +38,38 @@ models:
       - name: collateral_asset
         description: "Asset deposited as collateral."
       - name: collateral_deposited
-        description: "Collateral deposited, real units."
+        description: "Collateral deposited, in units of `collateral_asset`."
       - name: collateral_deposited_e8
-        description: "`collateral_deposited` as a raw chain integer (1e-8 units)."
+        description: "`collateral_deposited` as a raw integer (1e-8 units)."
       - name: target_asset
         description: "Asset the loan was paid out in."
       - name: debt_issued
-        description: "Debt issued, in TOR (USD value) real units."
+        description: "Debt issued, in TOR (a USD value)."
       - name: debt_issued_e8
-        description: "`debt_issued` as a raw chain integer (1e-8 units)."
+        description: "`debt_issued` as a raw integer (1e-8 units)."
       - name: collateralization_ratio_bps
-        description: "Collateralization ratio, in basis points."
+        description: "Collateralization ratio, in basis points (20000 = 200%)."
   - name: legacy__loan_repayments
-    description: "One row per `loan_repayment` event: a loan repaid. Lending is retired; history only."
+    description: "{{ doc('legacy__loan_repayments') }}"
+    config:
+      meta:
+        examples:
+          - title: "Repayments per collateral asset"
+            sql: |
+              select collateral_asset, count(*) as repayments,
+                     round(sum(collateral_withdrawn), 4) as collateral_returned,
+                     round(sum(debt_repaid)) as debt_repaid_tor
+              from legacy.loan_repayments
+              group by collateral_asset
+              order by debt_repaid_tor desc;
+          - title: "Repayments per month"
+            sql: |
+              select date_trunc('month', block_time at time zone 'UTC')::date as month,
+                     count(*) as repayments,
+                     round(sum(debt_repaid)) as debt_repaid_tor
+              from legacy.loan_repayments
+              group by month
+              order by month;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -50,15 +87,34 @@ models:
       - name: collateral_asset
         description: "Asset deposited as collateral."
       - name: collateral_withdrawn
-        description: "Collateral returned, real units."
+        description: "Collateral returned to the borrower, in units of `collateral_asset`."
       - name: collateral_withdrawn_e8
-        description: "`collateral_withdrawn` as a raw chain integer (1e-8 units)."
+        description: "`collateral_withdrawn` as a raw integer (1e-8 units)."
       - name: debt_repaid
-        description: "Debt repaid, in TOR (USD value) real units."
+        description: "Debt repaid, in TOR (a USD value)."
       - name: debt_repaid_e8
-        description: "`debt_repaid` as a raw chain integer (1e-8 units)."
+        description: "`debt_repaid` as a raw integer (1e-8 units)."
   - name: legacy__yggdrasil_fundings
-    description: "One row per `asgard_fund_yggdrasil` event: an Asgard vault funding a Yggdrasil vault. Yggdrasil vaults are retired; history only."
+    description: "{{ doc('legacy__yggdrasil_fundings') }}"
+    config:
+      meta:
+        examples:
+          - title: "Fundings per asset"
+            sql: |
+              select asset, count(*) as fundings,
+                     round(sum(amount), 4) as amount
+              from legacy.yggdrasil_fundings
+              group by asset
+              order by fundings desc
+              limit 10;
+          - title: "Fundings per month"
+            sql: |
+              select date_trunc('month', block_time at time zone 'UTC')::date as month,
+                     count(*) as fundings,
+                     count(distinct vault_pubkey) as vaults
+              from legacy.yggdrasil_fundings
+              group by month
+              order by month;
     columns:
       - name: event_id
         description: "{{ doc('event_id') }}"
@@ -74,8 +130,8 @@ models:
       - name: asset
         description: "{{ doc('asset') }}"
       - name: amount
-        description: "Amount sent, real units."
+        description: "Amount sent, in units of `asset`."
       - name: amount_e8
-        description: "`amount` as a raw chain integer (1e-8 units)."
+        description: "`amount` as a raw integer (1e-8 units)."
       - name: vault_pubkey
         description: "{{ doc('vault_pubkey') }}"

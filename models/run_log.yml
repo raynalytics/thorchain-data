@@ -9,29 +9,40 @@ sources:
     schema: core
     tables:
       - name: dbt_runs
-        description: >-
-          One row per `dbt build` or `dbt run`, added when the run ends, so readers can tell when fresh data
-          is in place. The hourly run builds the whole project, so its rows have an empty `selector`. To
-          refresh something after each complete hourly build, watch for a new row with an empty `selector`
-          and `failures = 0`; `last_block_time` then says how far the tables reach. Example:
-          `select finished_at, last_block_height, last_block_time from core.dbt_runs where selector is null
-          and failures = 0 order by finished_at desc limit 1`.
+        description: "{{ doc('core__dbt_runs') }}"
+        config:
+          meta:
+            examples:
+              - title: "When the data was last updated"
+                sql: |
+                  select finished_at, last_block_height, last_block_time
+                  from core.dbt_runs
+                  where selector is null and failures = 0
+                  order by finished_at desc
+                  limit 1;
+              - title: "Recent runs and how long they took"
+                sql: |
+                  select started_at, finished_at - started_at as duration,
+                         models, failures
+                  from core.dbt_runs
+                  order by started_at desc
+                  limit 10;
         columns:
           - name: invocation_id
-            description: "dbt's identifier for the run. Unique."
+            description: "dbt's id for the run. Unique."
           - name: command
             description: "`build` or `run`."
           - name: selector
-            description: "Models the run was limited to (dbt's `--select`), space-separated. Empty (null) for a run of the whole project, such as the hourly run."
+            description: "Models the run was limited to; empty (null) for a run of the whole project, such as the hourly run."
           - name: started_at
             description: "When the run started, UTC."
           - name: finished_at
             description: "When the run ended, UTC."
           - name: models
-            description: "Number of models in the run (built, failed or skipped)."
+            description: "Number of models in the run."
           - name: failures
-            description: "Number of models and tests that ended in an error or failure. 0 when the run succeeded."
+            description: "Number of models and tests that failed; 0 when the run succeeded."
           - name: last_block_height
-            description: "Newest block in `core.blocks` once the run ended."
+            description: "Newest block in `core.blocks` when the run ended."
           - name: last_block_time
             description: "Time of that block, UTC: the tables hold data up to this time."
