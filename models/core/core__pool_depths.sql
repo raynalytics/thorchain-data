@@ -25,6 +25,7 @@ left join {{ ref('core__rune_price') }} as prices
     on prices.block_height = blocks.height
 -- Derived pools are left out: Midgard's depths for them are not real (see derived_pools).
 where depths.pool not in {{ derived_pools() }}
+    and depths.block_timestamp <= {{ run_end_ns() }}
 {%- if is_incremental() %}
     and depths.block_timestamp > {{ block_timestamp_ns(high_water_block()) }}
 {%- endif %}

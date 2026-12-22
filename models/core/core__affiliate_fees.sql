@@ -23,8 +23,7 @@ touched_transactions as (
     select tx_id from {{ ref('core__swap_legs') }}
     where block_height > {{ last_block }} and leg_type <> 'internal'
     union
-    select tx_id from {{ source('midgard', 'affiliate_fee_events') }}
-    where block_timestamp > {{ block_timestamp_ns(last_block) }}
+    select tx_id from {{ midgard_rows('affiliate_fee_events', 'block_timestamp > ' ~ block_timestamp_ns(last_block)) }}
 ),
 
 swap_legs as (
@@ -70,8 +69,9 @@ recorded as (
     from {{ source('midgard', 'affiliate_fee_events') }} as fees
     left join {{ ref('core__rune_price') }} as prices
         on prices.block_height = {{ block_height('fees.event_id') }}
+    where fees.block_timestamp <= {{ run_end_ns() }}
     {%- if is_incremental() %}
-    where fees.tx_id in (select tx_id from touched_transactions)
+        and fees.tx_id in (select tx_id from touched_transactions)
     {%- endif %}
 ),
 

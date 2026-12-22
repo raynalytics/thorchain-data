@@ -19,6 +19,7 @@ select
         else 0
     end as active_node_change
 from {{ source('midgard', 'update_node_account_status_events') }}
+where block_timestamp <= {{ run_end_ns() }}
 {%- if is_incremental() %}
-where block_timestamp > {{ block_timestamp_ns(high_water_block()) }}
+    and block_timestamp > {{ block_timestamp_ns(high_water_block()) }}
 {%- endif %}

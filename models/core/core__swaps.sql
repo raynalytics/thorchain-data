@@ -28,8 +28,7 @@ touched_transactions as (
     select tx_id from {{ ref('core__affiliate_fees') }}
     where block_height > {{ last_block }}
     union
-    select tx_id from {{ source('midgard', 'streaming_swap_details_events') }}
-    where block_timestamp > {{ block_timestamp_ns(last_block) }}
+    select tx_id from {{ midgard_rows('streaming_swap_details_events', 'block_timestamp > ' ~ block_timestamp_ns(last_block)) }}
     union
     select tx_id from {{ this }}
     where status = 'in_progress'
@@ -183,7 +182,7 @@ streaming_results as (
                 ~ ' where height >= (select min(block_height) from swap_legs))'
         )) }}
         {%- else %}
-        {{ events__streaming_swaps_sql(source('midgard', 'streaming_swap_details_events')) }}
+        {{ events__streaming_swaps_sql(midgard_rows('streaming_swap_details_events')) }}
         {%- endif %}
     ) as results
     where tx_id in (select tx_id from swap_ends)

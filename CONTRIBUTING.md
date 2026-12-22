@@ -19,6 +19,8 @@ For questions or ideas for new tables, open a blank issue.
    the schema's `.yml` file, with tests where a column has a rule (unique, not null, not negative).
 3. `core` and `daily` models are incremental. After changing one, run `scripts/check_incremental.sh`
    (see the comments at its top): incremental runs must give exactly the tables a full rebuild gives.
+   Read Midgard's tables with `midgard_rows()` or up to `run_end_ns()`, so that every table of a run stops at
+   the same block.
 4. Run `dbt build` on a Midgard database if you have one (see "Running it yourself" in the README),
    and say in the pull request what you ran and what changed in the results.
 5. Keep pull requests to one change each, with a short description of why.

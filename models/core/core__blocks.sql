@@ -5,6 +5,7 @@
     indexes=[{'columns': ['block_height'], 'unique': true}, {'columns': ['day']}]
 ) }}
 
+-- Built before every other table: its newest block is the last block of the run (see run_end_block()).
 select
     height as block_height,
     {{ block_time('timestamp') }} as block_time,

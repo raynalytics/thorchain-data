@@ -11,7 +11,8 @@
 ) }}
 
 {%- if is_incremental() %}
-{%- set since_ns = block_timestamp_ns(high_water_block()) %}
+{%- set last_block = high_water_block() %}
+{%- set since_ns = block_timestamp_ns(last_block) %}
 {%- endif %}
 
 -- Legs are classified per transaction, so an incremental run takes the new legs, plus the legs
@@ -21,7 +22,7 @@ with new_legs as (
     {%- if is_incremental() %}
     {{ events__swaps_sql(midgard_rows('swap_events', 'block_timestamp > ' ~ since_ns)) }}
     {%- else %}
-    {{ events__swaps_sql(source('midgard', 'swap_events')) }}
+    {{ events__swaps_sql(midgard_rows('swap_events')) }}
     {%- endif %}
 ),
 
@@ -30,7 +31,7 @@ with new_legs as (
 touched_transactions as (
     select tx_id from new_legs where coalesce(tx_id, '') !~ '^0*$'
     union
-    select tx_id from {{ source('midgard', 'affiliate_fee_events') }} where block_timestamp > {{ since_ns }}
+    select tx_id from {{ midgard_rows('affiliate_fee_events', 'block_timestamp > ' ~ since_ns) }}
 ),
 {%- endif %}
 
@@ -131,6 +132,7 @@ valued as (
         rune_price_usd, tx_type, memo, leg_type = 'internal' as is_internal
     from {{ this }}
     where tx_id in (select tx_id from touched_transactions)
+        and block_height <= {{ last_block }}
     {%- endif %}
 ),
 
@@ -140,7 +142,7 @@ fee_events as (
         tx_id,
         asset,
         fee_amt
-    from {{ source('midgard', 'affiliate_fee_events') }}
+    from {{ midgard_rows('affiliate_fee_events') }}
     {%- if is_incremental() %}
     where tx_id in (select tx_id from touched_transactions)
     {%- endif %}

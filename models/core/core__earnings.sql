@@ -7,7 +7,9 @@
 
 {%- if is_incremental() %}
 {%- set last_block = high_water_block() %}
-{%- set since_ns = block_timestamp_ns(last_block) %}
+{%- set new_rows = 'block_timestamp > ' ~ block_timestamp_ns(last_block) %}
+{%- else %}
+{%- set new_rows = 'true' %}
 {%- endif %}
 
 -- Same definitions as Midgard's earnings history: liquidity fees from swaps, block rewards split
@@ -22,20 +24,12 @@ with per_block as (
     union all
 
     select block_height, 0, pool_rewards_e8, 0
-    {%- if is_incremental() %}
-    from ({{ events__pool_rewards_sql(midgard_rows('rewards_event_entries', 'block_timestamp > ' ~ since_ns)) }}) as pool_rewards
-    {%- else %}
-    from {{ ref('events__pool_rewards') }}
-    {%- endif %}
+    from ({{ events__pool_rewards_sql(midgard_rows('rewards_event_entries', new_rows)) }}) as pool_rewards
 
     union all
 
     select block_height, 0, 0, bond_rewards_e8
-    {%- if is_incremental() %}
-    from ({{ events__rewards_sql(midgard_rows('rewards_events', 'block_timestamp > ' ~ since_ns)) }}) as rewards
-    {%- else %}
-    from {{ ref('events__rewards') }}
-    {%- endif %}
+    from ({{ events__rewards_sql(midgard_rows('rewards_events', new_rows)) }}) as rewards
 ),
 
 totals as (
