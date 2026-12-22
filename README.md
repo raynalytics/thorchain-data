@@ -12,7 +12,7 @@ THORChain's indexer. A free public copy runs at **https://query.thorchain.org/**
 | MCP server | https://query.thorchain.org/mcp |
 
 Contents: [Tables](#tables) · [Connecting with SQL](#connecting-with-sql) · [Limits](#limits) ·
-[Usage](#usage) · [Example queries](#example-queries) · [Parquet files](#parquet-files) ·
+[Example queries](#example-queries) · [Parquet files](#parquet-files) ·
 [MCP](#mcp-for-ai-assistants) · [Knowing when data is fresh](#knowing-when-data-is-fresh) ·
 [How it is built](#how-it-is-built) · [Running it yourself](#running-it-yourself) ·
 [Contributing](#contributing-and-reporting-data-issues) · [License](#license)
@@ -112,11 +112,6 @@ The service is shared:
   `daily` tables where you can.
 - Connections are pooled per transaction, so `SET` lasts only for the transaction: use `SET LOCAL` inside
   `begin; … commit;`.
-
-## Usage
-
-Everyone shares the `reader` login, so other users can see a running query in `pg_stat_activity`: never put
-secrets in a query.
 
 ## Example queries
 
