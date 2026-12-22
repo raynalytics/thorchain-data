@@ -18,6 +18,7 @@ sources:
       - name: affiliate_fee_events
       - name: asgard_fund_yggdrasil_events
       - name: bond_events
+      - name: bond_yield_events
       - name: errata_events
       - name: failed_deposit_messages
       - name: fee_events
@@ -25,6 +26,7 @@ sources:
       - name: inactive_vault_events
       - name: instantiate_events
       - name: limit_swap_events
+      - name: limit_swap_mod_events
       - name: loan_open_events
       - name: loan_repayment_events
       - name: mint_burn_events

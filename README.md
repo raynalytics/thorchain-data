@@ -38,7 +38,7 @@ Which table for what:
 | Earnings and rewards | `core.earnings`, `daily.network` |
 | Liquidity adds and withdrawals | `core.liquidity_actions` |
 | Swappers and transfers | `daily.swappers`, `daily.transfers` |
-| Nodes | `core.node_status_changes`, `events.bonds` |
+| Nodes | `core.node_status_changes`, `events.bonds`, `events.bond_yields` |
 | When data was last updated | `core.dbt_runs` |
 
 Conventions: times are UTC (`block_time`) and `day` is a UTC date. Amounts are in real units (1.5 = 1.5 RUNE);

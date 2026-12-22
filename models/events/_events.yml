@@ -1,6 +1,60 @@
 version: 2
 
 models:
+  - name: events__bond_yields
+    description: "{{ doc('events__bond_yields') }}"
+    config:
+      meta:
+        examples:
+          - title: "RUNE paid out per provider, last 90 days"
+            sql: |
+              select provider_address, count(distinct node_address) as nodes,
+                     round(sum(payout_amount), 2) as rune_paid_out
+              from events.bond_yields
+              where block_time >= now() - interval '90 days'
+              group by provider_address
+              order by rune_paid_out desc
+              limit 10;
+          - title: "Paid out and rebonded per churn"
+            sql: |
+              select block_height, min(block_time) as block_time,
+                     count(*) as payouts,
+                     round(sum(payout_amount), 2) as rune_paid_out,
+                     round(sum(rebonded_amount), 2) as rune_rebonded
+              from events.bond_yields
+              group by block_height
+              order by block_height desc
+              limit 10;
+    columns:
+      - name: event_id
+        description: "{{ doc('event_id') }}"
+        data_tests:
+          - unique
+          - not_null
+      - name: block_height
+        description: "{{ doc('block_height') }}"
+      - name: block_time
+        description: "{{ doc('block_time') }}"
+      - name: node_address
+        description: "{{ doc('node_address') }}"
+      - name: provider_address
+        description: "Address of the bond provider."
+      - name: rewards
+        description: "The provider's share of the node's rewards, in RUNE, after the node operator's fee."
+      - name: rewards_e8
+        description: "`rewards` as a raw integer (1e-8 units)."
+      - name: payout_amount
+        description: "RUNE paid out to the provider."
+      - name: payout_amount_e8
+        description: "`payout_amount` as a raw integer (1e-8 units)."
+      - name: rebonded_amount
+        description: "RUNE added to the provider's bond instead."
+      - name: rebonded_amount_e8
+        description: "`rebonded_amount` as a raw integer (1e-8 units)."
+      - name: payout_bps
+        description: "Share of the rewards the provider chose to have paid out, in basis points (10000 = all)."
+      - name: payout_target
+        description: "Where the provider chose to be paid: an address or a THORName. Empty when not set: the provider's own address."
   - name: events__bonds
     description: "{{ doc('events__bonds') }}"
     config:
@@ -324,6 +378,60 @@ models:
         description: "`rune_amount` as a raw integer (1e-8 units)."
       - name: tx_count
         description: "Number of outbound transactions covered."
+  - name: events__limit_swap_changes
+    description: "{{ doc('events__limit_swap_changes') }}"
+    config:
+      meta:
+        examples:
+          - title: "Changes and cancellations per day, last 30 days"
+            sql: |
+              select block_time::date as day,
+                     count(*) filter (where not is_cancelled) as changed,
+                     count(*) filter (where is_cancelled) as cancelled
+              from events.limit_swap_changes
+              where block_time >= now() - interval '30 days'
+              group by day
+              order by day desc;
+          - title: "Newest price changes"
+            sql: |
+              select block_time, from_asset, from_amount, to_asset,
+                     to_amount, new_to_amount,
+                     round((new_to_amount / nullif(to_amount, 0) - 1) * 100, 2) as change_pct
+              from events.limit_swap_changes
+              where not is_cancelled
+                and block_time >= now() - interval '1 day'
+              order by block_time desc
+              limit 10;
+    columns:
+      - name: event_id
+        description: "{{ doc('event_id') }}"
+        data_tests:
+          - unique
+          - not_null
+      - name: block_height
+        description: "{{ doc('block_height') }}"
+      - name: block_time
+        description: "{{ doc('block_time') }}"
+      - name: from_address
+        description: "Address that placed the order and changed it."
+      - name: from_asset
+        description: "Asset offered."
+      - name: from_amount
+        description: "Amount offered."
+      - name: from_amount_e8
+        description: "`from_amount` as a raw integer (1e-8 units)."
+      - name: to_asset
+        description: "Asset wanted."
+      - name: to_amount
+        description: "Minimum amount wanted before the change."
+      - name: to_amount_e8
+        description: "`to_amount` as a raw integer (1e-8 units)."
+      - name: new_to_amount
+        description: "Minimum amount wanted after the change; 0 when the order was cancelled."
+      - name: new_to_amount_e8
+        description: "`new_to_amount` as a raw integer (1e-8 units)."
+      - name: is_cancelled
+        description: "True when the order was cancelled."
   - name: events__limit_swaps
     description: "{{ doc('events__limit_swaps') }}"
     config:

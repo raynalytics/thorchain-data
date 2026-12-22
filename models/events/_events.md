@@ -7,6 +7,16 @@ One row per `swap` event: one pool leg of a swap, as Midgard records it.
 **Note:** this view reads Midgard's table directly: every query scans all history and takes about a minute. For recent legs, `core.swap_legs` filtered on `day` takes a second.
 {% enddocs %}
 
+{% docs events__bond_yields %}
+One row per `bond_yield` event: a bond provider's share of a node's rewards when it is paid out, at a churn.
+
+- `rewards` = `payout_amount` (sent to the provider) + `rebonded_amount` (added to their bond), after the node operator's fee.
+- Only providers who chose a payout have rows; rewards that stay bonded in full are not here.
+- Payouts are also in `events.bonds`, as `bond_returned`.
+
+**Note:** starts in November 2026, when THORChain began paying rewards out to providers. This view reads Midgard's table directly; it is small.
+{% enddocs %}
+
 {% docs events__bonds %}
 One row per `bond` event: RUNE bonded to a node, rewarded to it, returned from it or charged to it.
 
@@ -70,6 +80,16 @@ One row per `gas` event: gas a pool paid for outbound transactions, and the RUNE
 - `tx_count` is the number of outbound transactions covered.
 
 **Note:** this view reads Midgard's table directly, so every query scans its whole history and can be slow.
+{% enddocs %}
+
+{% docs events__limit_swap_changes %}
+One row per `limit_swap_mod` event: a limit order whose minimum was changed, or that was cancelled, by its sender.
+
+- `to_amount` is the minimum before the change and `new_to_amount` the one after it; `is_cancelled` marks cancelled orders.
+- The event carries no transaction ID: an order is known by its sender, assets and amounts, as in `events.limit_swaps`.
+- Orders that filled or expired have no row here.
+
+**Note:** this view reads Midgard's table directly, so every query scans its whole history.
 {% enddocs %}
 
 {% docs events__limit_swaps %}
