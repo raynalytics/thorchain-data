@@ -213,6 +213,7 @@ Midgard indexes THORChain into Postgres (its `midgard` schema). This dbt project
 - `core` and `daily`: incremental tables. Each hourly run adds the new blocks and updates streaming swaps still
   in progress, with the days they touch, until they finish.
 - `legacy`: views for retired features.
+- `internal`: working tables the others are built from; not published.
 
 Model SQL is in `models/`, shared logic in `macros/`, tests in `tests/` and `models/*.yml` (`dbt build` runs
 them); one test checks daily swap totals against Midgard's own. `scripts/check_incremental.sh` checks that

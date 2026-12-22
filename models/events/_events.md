@@ -99,12 +99,6 @@ One row per `withdraw` event: liquidity removed from a pool.
 **Note:** this view reads Midgard's table directly, so every query scans its whole history and is slow. `core.liquidity_actions` has the same withdrawals with USD values and is fast filtered on `day`.
 {% enddocs %}
 
-{% docs events__messages %}
-One row per `message` event: the sender and action of a message in a transaction.
-
-**Note:** this view has no rows at present. It reads Midgard's table directly, so every query scans its whole history.
-{% enddocs %}
-
 {% docs events__mimir_changes %}
 One row per `set_mimir` event: a Mimir setting changed, by admin or by node vote.
 
@@ -310,14 +304,6 @@ One row per `secured_asset_withdraw` event: an asset withdrawn from a secured as
 - Secured assets are written `CHAIN-SYMBOL`, e.g. `BTC-BTC`.
 - Deposits are in `events.secured_asset_deposits`.
 - Reads Midgard's table directly: every query scans all history, so filter on `block_time`.
-{% enddocs %}
-
-{% docs events__scheduled_execution_events %}
-One row per event that THORNode emitted inside a scheduled contract execution and Midgard does not record: `reserve`, `limit_swap` or `bond`.
-
-- `attrs` holds the event's fields as JSON; read them with `attrs->>'key'`.
-- `events.reserve_contributions`, `events.limit_swaps` and `events.bonds` already include these rows (`is_recovered`).
-- A stored table, quick to query. It has no `block_time`: order by `event_id`.
 {% enddocs %}
 
 {% docs events__sends %}

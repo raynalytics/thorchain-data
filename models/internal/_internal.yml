@@ -1,0 +1,26 @@
+version: 2
+
+# Working tables that other models are built from; not part of the published tables.
+models:
+  - name: internal__scheduled_execution_events
+    description: >
+      One row per event that THORNode emitted inside a scheduled contract execution and Midgard does not record:
+      `reserve`, `limit_swap` or `bond`. Read by `events.reserve_contributions`, `events.limit_swaps` and
+      `events.bonds`, which include these rows (`is_recovered`).
+    columns:
+      - name: event_id
+        description: "`event_id` of the scheduled execution (an end-of-block id), shared by all its events."
+        data_tests:
+          - not_null
+      - name: block_timestamp
+        description: "Block time in nanoseconds since 1970; `to_timestamp(block_timestamp / 1e9)` converts it."
+      - name: event_type
+        description: "`reserve`, `limit_swap` or `bond`."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [reserve, limit_swap, bond]
+      - name: event_index
+        description: "Position of the event in the execution's event list."
+      - name: attrs
+        description: "The event's fields as THORNode emitted them (JSON object of key and value)."

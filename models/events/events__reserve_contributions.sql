@@ -27,6 +27,6 @@ from (
         split_part(attrs->>'coin', ' ', 2), nullif(split_part(attrs->>'coin', ' ', 1), '')::bigint,
         attrs->>'contributor_address', (attrs->>'amount')::bigint, {{ recovered_tx_type("attrs->>'memo'") }},
         attrs->>'memo', event_id, block_timestamp, true
-    from {{ ref('events__scheduled_execution_events') }}
+    from {{ ref('internal__scheduled_execution_events') }}
     where event_type = 'reserve'
 ) as reserve_events
