@@ -25,6 +25,6 @@ from (
         split_part(attrs->>'source', ' ', 2), nullif(split_part(attrs->>'source', ' ', 1), '')::bigint,
         split_part(attrs->>'target', ' ', 2), nullif(split_part(attrs->>'target', ' ', 1), '')::bigint,
         attrs->>'memo', event_id, block_timestamp, true
-    from {{ ref('events__scheduled_execution_events') }}
+    from {{ ref('internal__scheduled_execution_events') }}
     where event_type = 'limit_swap'
 ) as limit_swap_events

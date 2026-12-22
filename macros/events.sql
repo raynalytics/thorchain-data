@@ -193,7 +193,7 @@ from bond_events
 {%- endmacro %}
 
 {#- Midgard's bond_events (or the rows of it matching `condition`, on block_timestamp) together with the bond
-    events recovered from scheduled contract executions (events__scheduled_execution_events), in
+    events recovered from scheduled contract executions (internal__scheduled_execution_events), in
     bond_events' columns plus is_recovered. For events__bonds_sql. -#}
 {% macro bond_events_with_recovered(condition='true') -%}
     (
@@ -211,7 +211,7 @@ from bond_events
             attrs->>'memo', attrs->>'bond_type', (attrs->>'amount')::bigint, attrs->>'bond_address',
             attrs->>'node_address', attrs->>'signer_address',
             {{ recovered_tx_type("attrs->>'memo'") }}, event_id, block_timestamp, true
-        from {{ ref('events__scheduled_execution_events') }}
+        from {{ ref('internal__scheduled_execution_events') }}
         where event_type = 'bond'
             and {{ condition }}
     ) as bond_events

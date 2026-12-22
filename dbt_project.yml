@@ -25,6 +25,12 @@ models:
     legacy:
       +schema: legacy
       +materialized: view
+    # Working tables other models are built from: not published, and hidden in the docs.
+    internal:
+      +schema: internal
+      +materialized: table
+      +docs:
+        show: false
 
 data_tests:
   thorchain_data:

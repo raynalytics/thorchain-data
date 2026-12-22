@@ -498,31 +498,6 @@ models:
         description: "{{ doc('tx_type') }}"
       - name: memo
         description: "{{ doc('memo') }}"
-  - name: events__messages
-    description: "{{ doc('events__messages') }}"
-    config:
-      meta:
-        examples:
-          - title: "Newest messages"
-            sql: |
-              select block_time, action, from_address
-              from events.messages
-              order by block_time desc
-              limit 10;
-    columns:
-      - name: event_id
-        description: "{{ doc('event_id') }}"
-        data_tests:
-          - unique
-          - not_null
-      - name: block_height
-        description: "{{ doc('block_height') }}"
-      - name: block_time
-        description: "{{ doc('block_time') }}"
-      - name: from_address
-        description: "{{ doc('from_address') }}"
-      - name: action
-        description: "Message action, e.g. `deposit` or `send`."
   - name: events__mimir_changes
     description: "{{ doc('events__mimir_changes') }}"
     config:
@@ -1164,7 +1139,7 @@ models:
       - name: memo
         description: "{{ doc('memo') }}"
       - name: is_recovered
-        description: "True for events of a scheduled contract execution, taken from `events.scheduled_execution_events`."
+        description: "True for events of a scheduled contract execution, taken from the execution's event list."
   - name: events__rewards
     config:
       # Its tests scan the whole table: they run in the daily checks, not in hourly runs.
@@ -1408,42 +1383,6 @@ models:
         description: "Address on the asset's own chain that receives the withdrawal, if any."
       - name: rune_address
         description: "THORChain (`thor1…`) address the secured asset is withdrawn from."
-  - name: events__scheduled_execution_events
-    description: "{{ doc('events__scheduled_execution_events') }}"
-    config:
-      meta:
-        examples:
-          - title: "Latest recovered events"
-            sql: |
-              select event_id, to_timestamp(block_timestamp / 1e9) as block_time,
-                     event_type, attrs
-              from events.scheduled_execution_events
-              order by event_id desc
-              limit 10;
-          - title: "Events per type"
-            sql: |
-              select event_type, count(*) as events,
-                     to_timestamp(max(block_timestamp) / 1e9) as last_seen
-              from events.scheduled_execution_events
-              group by event_type
-              order by events desc;
-    columns:
-      - name: event_id
-        description: "`event_id` of the scheduled execution (an end-of-block id), shared by all its events."
-        data_tests:
-          - not_null
-      - name: block_timestamp
-        description: "Block time in nanoseconds since 1970; `to_timestamp(block_timestamp / 1e9)` converts it."
-      - name: event_type
-        description: "`reserve`, `limit_swap` or `bond`."
-        data_tests:
-          - accepted_values:
-              arguments:
-                values: [reserve, limit_swap, bond]
-      - name: event_index
-        description: "Position of the event in the execution's event list."
-      - name: attrs
-        description: "The event's fields as THORNode emitted them (JSON object of key and value)."
   - name: events__sends
     description: "{{ doc('events__sends') }}"
     config:

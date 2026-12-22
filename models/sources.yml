@@ -27,7 +27,6 @@ sources:
       - name: limit_swap_events
       - name: loan_open_events
       - name: loan_repayment_events
-      - name: message_events
       - name: mint_burn_events
       - name: network_version_events
       - name: new_node_events
