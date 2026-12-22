@@ -30,7 +30,9 @@
 
     To build recent days again (after a bug, say), run dbt with `--vars '{reprocess_from: 2026-12-15}'`: the
     models then act as if they ended just before that UTC day, and replace their rows from there on. Each
-    table changes in one transaction, so queries keep working and never see a gap. -#}
+    table changes in one transaction, so queries keep working and never see a gap. With --select, always
+    include core__blocks and core__rune_price: otherwise the run ends at the old newest block, and rows a
+    table already holds past it are not replaced. -#}
 {% macro high_water_block(column='block_height') -%}
     {%- set highest = scalar('select coalesce(max(' ~ column ~ '), -1) from ' ~ this) -%}
     {%- if var('reprocess_from', none) is none or not execute -%}

@@ -245,7 +245,7 @@ dbt build                  # later runs: only new blocks
 
 To build recent days again, for example after fixing a bug in a model, add
 `--vars '{reprocess_from: 2026-12-15}'`: the tables replace their rows from that UTC day on, while queries keep
-working. Do not let two runs overlap.
+working. Do not let two runs overlap, and if you select models, include `core__blocks` and `core__rune_price`.
 
 `scripts/check_incremental.sh` needs a second target pointing at a scratch database (default `midgard_sample`,
 target `sample`); see the comments at the top of the script.
