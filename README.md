@@ -1,8 +1,9 @@
 # THORChain data
 
-Every THORChain swap, pool, fee, reward and event since April 2021, as SQL tables, updated hourly. Built
-with [dbt](https://www.getdbt.com/) from the database of [Midgard](https://gitlab.com/thorchain/midgard),
-THORChain's indexer. A free public copy runs at **https://query.thorchain.org/**:
+THORChain's swaps, pools, fees, rewards and other events since April 2021, as SQL tables, updated hourly.
+Built with [dbt](https://www.getdbt.com/) from the database of
+[Midgard](https://gitlab.com/thorchain/midgard), THORChain's indexer. A free public copy runs at
+**https://query.thorchain.org/**:
 
 | What | Where |
 | --- | --- |
@@ -22,7 +23,7 @@ Contents: [Tables](#tables) · [Connecting with SQL](#connecting-with-sql) · [L
 | Schema | Holds |
 | --- | --- |
 | `daily` | Daily totals for the network, each pool, affiliate, chain and swapper. Small and fast: start here. |
-| `core` | Swaps, liquidity, fees, earnings, prices and nodes, combined from events. Filter on `day`. |
+| `core` | Swaps, liquidity, fees, earnings, prices and nodes, combined from events. Filter on `day`, except in [`core.pool_depths`](#example-queries). |
 | `events` | One view per THORChain event type, as recorded on chain. |
 | `legacy` | Retired features: loans and Yggdrasil vaults. |
 
@@ -31,7 +32,7 @@ Which table for what:
 | You want | Table |
 | --- | --- |
 | Network totals per day | `daily.network` |
-| Every swap | `core.swaps` (one row per swap), `core.swap_legs` (one row per pool leg) |
+| Swaps | `core.swaps` (one row per swap), `core.swap_legs` (one row per pool leg) |
 | Pools: depth, value pooled, volume, fees | `daily.pools`, `core.pool_depths` (per block) |
 | Affiliates (interfaces) | `daily.affiliates`, `core.affiliate_fees`, `core.affiliate_payouts` |
 | Prices | `core.rune_price` (RUNE in USD), `core.pool_depths` (assets) |
@@ -41,10 +42,12 @@ Which table for what:
 | Nodes | `core.node_status_changes`, `events.bonds`, `events.bond_yields` |
 | When data was last updated | `core.dbt_runs` |
 
-Conventions: times are UTC (`block_time`) and `day` is a UTC date. Amounts are in real units (1.5 = 1.5 RUNE);
-`_e8` columns hold the raw chain integer and `_usd` columns the USD value at the block (unrounded: round it in
-your query). `user_volume_usd` counts each swap once; `swap_volume_usd` counts every pool leg, as Midgard
-does. The [docs](https://query.thorchain.org/docs/) describe every table and column, with example queries.
+Conventions: times are UTC (`block_time`) and `day` is a UTC date. For daily figures, group by `day`, not by
+the date of `block_time`: some tools convert times to your local time, which moves rows to another day. The
+`events` and `legacy` views have no `day`; use `(block_time at time zone 'UTC')::date` there. Amounts are in
+real units (1.5 = 1.5 RUNE); `_e8` columns hold the raw chain integer and `_usd` columns the USD value at the
+block (unrounded: round it in your query). `user_volume_usd` counts each swap once; `swap_volume_usd` counts
+every pool leg, as Midgard does. The [docs](https://query.thorchain.org/docs/) describe every table and column, with example queries.
 
 ## Connecting with SQL
 
@@ -62,6 +65,10 @@ limit of 2 per address: set **Metadata → Open separate connection for metadata
 Open separate connection for each editor** to *Never*.
 
 **Python** (psycopg 3 and pandas)
+
+```sh
+pip install "psycopg[binary]" pandas
+```
 
 ```python
 import pandas as pd
@@ -109,7 +116,9 @@ The service is shared:
   clients report as "connection refused": close other tools or tabs and try again.
 - Idle connections close after 10 minutes, and idle inside a transaction after 1 minute.
 - 16 MB of working memory, 2 GB of temporary files and no parallel workers per query: aggregate in the
-  `daily` tables where you can.
+  `daily` tables where you can. A query that uses more than 4 GB of memory is ended.
+- **Downloads: 50 requests per second per address**, with bursts of up to 20,000. Beyond that the server
+  answers 429: wait a little and try again. Reading a year of one table with DuckDB takes about 730 requests.
 - Connections are pooled per transaction, so `SET` lasts only for the transaction: use `SET LOCAL` inside
   `begin; … commit;`.
 
@@ -137,9 +146,20 @@ order by from_amount_usd desc nulls last
 limit 10;
 ```
 
-Every table's page in the [docs](https://query.thorchain.org/docs/) has more. On `core` tables, filter on
-`day` (or `block_height`, `tx_id`); `events` views read Midgard's tables directly, so queries on the large
-ones scan all history.
+BTC price in its pool over the last hour:
+
+```sql
+select block_time, round(asset_price_usd, 2) as btc_usd
+from core.pool_depths
+where pool = 'BTC.BTC'
+  and block_height >= (select max(block_height) - 600 from core.blocks)
+order by block_height desc;
+```
+
+Every table's page in the [docs](https://query.thorchain.org/docs/) has more, and those of the `core` tables say
+which columns are indexed. On `core` tables, filter on `day`. The exception is `core.pool_depths`, by far the
+largest: it has no index on `day`, so filter on `pool` and `block_height`, as above, and look up the heights in
+`core.blocks`. `events` views read Midgard's tables directly, so queries on the large ones scan all history.
 
 ## Parquet files
 
@@ -151,18 +171,23 @@ https://query.thorchain.org/exports/<schema.table>/date=YYYY-MM-DD/data_0.parque
 
 https://query.thorchain.org/exports/ lists the tables and their days, and `index.json` there gives the same list
 as JSON (`{"<schema.table>": ["YYYY-MM-DD", ...]}`); days without rows have no file. HTTPS cannot be globbed,
-so build the file list from `index.json`. With DuckDB in Python:
+so build the file list from `index.json`:
 
 ```python
 import json
 import urllib.request
-import duckdb
 
 BASE = "https://query.thorchain.org/exports"
 index = json.load(urllib.request.urlopen(f"{BASE}/index.json"))
 
 table = "daily.pools"
 urls = [f"{BASE}/{table}/date={day}/data_0.parquet" for day in index[table] if day >= "2026-12-01"]
+```
+
+Then read those files with **DuckDB** (`pip install duckdb`), which fetches only the parts it needs:
+
+```python
+import duckdb
 
 duckdb.sql(f"""
     select day, pool, round(total_value_pooled_usd) as tvl_usd
@@ -171,6 +196,38 @@ duckdb.sql(f"""
     order by day
 """).show()
 ```
+
+With **pandas** (`pip install pandas pyarrow`; pandas needs pyarrow to read Parquet):
+
+```python
+import pandas as pd
+
+df = pd.concat((pd.read_parquet(url) for url in urls), ignore_index=True)
+btc = df[df["pool"] == "BTC.BTC"].astype({"total_value_pooled_usd": float})
+print(btc[["day", "total_value_pooled_usd"]])
+```
+
+pandas downloads whole files one after another: for long periods DuckDB and Polars are much faster.
+
+With **Polars** (`pip install polars`):
+
+```python
+import polars as pl
+
+btc = (
+    pl.scan_parquet(urls)
+    .filter(pl.col("pool") == "BTC.BTC")
+    .select("day", pl.col("total_value_pooled_usd").cast(pl.Float64))
+    .collect()
+)
+print(btc)
+```
+
+Amounts are exact decimals, which is why pandas and Polars convert them to floats here.
+
+**Recent days can still change.** A day's files appear shortly after midnight UTC and are written again on the
+next two nights, because some swaps take days to finish. After that they normally stay as they are: a swap that
+runs even longer keeps `status = 'in_progress'` in its file, while `core.swaps` in SQL has its final state.
 
 ## MCP for AI assistants
 

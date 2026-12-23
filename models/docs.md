@@ -1,20 +1,20 @@
 {% docs __overview__ %}
 # THORChain data
 
-Every THORChain swap, pool, fee and event since 2021, as Postgres tables, updated hourly.
+THORChain's swaps, pools, fees and other events since 2021, as Postgres tables, updated hourly.
 
 **Connect:** `postgresql://reader:reader@query.thorchain.org:5432/thorchain?sslmode=require` ([setup and limits](https://query.thorchain.org/))
 
 - Amounts are in real units; `_e8` columns hold the raw integer and `_usd` columns the USD value at the block.
-- `block_time` is UTC; `day` is the UTC date.
-- Start with the `daily` tables: they are small and fast. Filter `core` tables on `day`.
+- `block_time` is UTC; `day` is the UTC date. Group by `day`, not by the date of `block_time`: some tools convert times to your local time.
+- Start with the `daily` tables: they are small and fast. Filter `core` tables on `day`, but `core.pool_depths` on `pool` and `block_height`: it has no index on `day`.
 
 ## Which table for what
 
 | You want | Table |
 | --- | --- |
 | Network totals per day | `daily.network` |
-| Every swap | `core.swaps` (one row per swap), `core.swap_legs` (one row per pool leg) |
+| Swaps | `core.swaps` (one row per swap), `core.swap_legs` (one row per pool leg) |
 | Pools: depth, value pooled, volume, fees | `daily.pools`, `core.pool_depths` (per block) |
 | Affiliates (interfaces) | `daily.affiliates`, `core.affiliate_fees`, `core.affiliate_payouts` |
 | Prices | `core.rune_price` (RUNE in USD), `core.pool_depths` (assets) |

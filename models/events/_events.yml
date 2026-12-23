@@ -385,7 +385,7 @@ models:
         examples:
           - title: "Changes and cancellations per day, last 30 days"
             sql: |
-              select block_time::date as day,
+              select (block_time at time zone 'UTC')::date as day,
                      count(*) filter (where not is_cancelled) as changed,
                      count(*) filter (where is_cancelled) as cancelled
               from events.limit_swap_changes
