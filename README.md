@@ -2,7 +2,7 @@
 
 THORChain's swaps, pools, fees, rewards and other events since April 2021, as SQL tables, updated hourly.
 Built with [dbt](https://www.getdbt.com/) from the database of
-[Midgard](https://gitlab.com/thorchain/midgard), THORChain's indexer. A free public copy runs at
+[Midgard](https://gitlab.com/thorchain/midgard), THORChain's indexer. A public copy runs at
 **https://query.thorchain.org/**:
 
 | What | Where |
