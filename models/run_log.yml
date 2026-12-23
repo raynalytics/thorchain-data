@@ -43,6 +43,6 @@ sources:
           - name: failures
             description: "Number of models and tests that failed; 0 when the run succeeded."
           - name: last_block_height
-            description: "Newest block in `core.blocks` when the run ended."
+            description: "Newest block in `core.blocks` when the run ended: the last block of every table a full run builds."
           - name: last_block_time
             description: "Time of that block, UTC: the tables hold data up to this time."

@@ -204,14 +204,16 @@ Midgard indexes THORChain into Postgres (its `midgard` schema). This dbt project
 
 - `events`: views over Midgard's event tables, one per event type, with clear names and types.
 - `core` and `daily`: incremental tables. Each hourly run adds the new blocks and updates streaming swaps still
-  in progress, with the days they touch, until they finish.
+  in progress, with the days they touch, until they finish. Midgard keeps indexing meanwhile, so `core.blocks`
+  is built first and every other table stops at its newest block.
 - `legacy`: views for retired features.
 - `internal`: working tables the others are built from; not published.
 
 Model SQL is in `models/`, shared logic in `macros/`, tests in `tests/` and `models/*.yml` (`dbt build` runs
-them); one test checks daily swap totals against Midgard's own. `scripts/check_incremental.sh` checks that
-incremental runs give exactly the tables a full rebuild gives, on the Midgard sample in `sample_data/`: run it
-after any change to a model.
+them); one test checks daily swap totals against Midgard's own, another that every row whose block has a RUNE
+price has its USD value. `scripts/check_incremental.sh` checks that incremental runs give exactly the tables a
+full rebuild gives, also when blocks arrive in the middle of a run, on the Midgard sample in `sample_data/`: run
+it after any change to a model.
 
 ## Running it yourself
 
@@ -240,6 +242,10 @@ Then:
 dbt build --full-refresh   # first build: all history
 dbt build                  # later runs: only new blocks
 ```
+
+To build recent days again, for example after fixing a bug in a model, add
+`--vars '{reprocess_from: 2026-12-15}'`: the tables replace their rows from that UTC day on, while queries keep
+working. Do not let two runs overlap, and if you select models, include `core__blocks` and `core__rune_price`.
 
 `scripts/check_incremental.sh` needs a second target pointing at a scratch database (default `midgard_sample`,
 target `sample`); see the comments at the top of the script.

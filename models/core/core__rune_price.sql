@@ -88,8 +88,9 @@ prices as (
     from {{ source('midgard', 'rune_price') }} as prices
     inner join {{ source('midgard', 'block_log') }} as blocks
         on blocks.timestamp = prices.block_timestamp
+    where prices.block_timestamp <= {{ run_end_ns() }}
     {%- if is_incremental() %}
-    where prices.block_timestamp > {{ block_timestamp_ns(last_block) }}
+        and prices.block_timestamp > {{ block_timestamp_ns(last_block) }}
         and blocks.height > {{ last_block }}
 
     union all

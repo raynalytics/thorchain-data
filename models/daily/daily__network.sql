@@ -94,10 +94,11 @@ bond_changes as (
             bond_change_e8
         {%- if is_incremental() %}
         from ({{ events__bonds_sql(bond_events_with_recovered(
-            'block_timestamp >= ' ~ day_start_ns("date '" ~ start_day ~ "'")
+            'block_timestamp >= ' ~ day_start_ns("date '" ~ start_day ~ "'") ~ ' and block_timestamp <= ' ~ run_end_ns()
         )) }}) as bonds
         {%- else %}
         from {{ ref('events__bonds') }}
+        where block_height <= {{ run_end_block() }}
         {%- endif %}
         {%- if not is_incremental() or (start_day | string) <= '2024-11-01' %}
 

@@ -6,13 +6,12 @@
 ) }}
 
 {%- if is_incremental() %}
-{%- set since_ns = block_timestamp_ns(high_water_block()) %}
-{%- set adds = events__liquidity_adds_sql(midgard_rows('stake_events', 'block_timestamp > ' ~ since_ns)) %}
-{%- set withdrawals = events__liquidity_withdrawals_sql(midgard_rows('withdraw_events', 'block_timestamp > ' ~ since_ns)) %}
+{%- set new_rows = 'block_timestamp > ' ~ block_timestamp_ns(high_water_block()) %}
 {%- else %}
-{%- set adds = events__liquidity_adds_sql(source('midgard', 'stake_events')) %}
-{%- set withdrawals = events__liquidity_withdrawals_sql(source('midgard', 'withdraw_events')) %}
+{%- set new_rows = 'true' %}
 {%- endif %}
+{%- set adds = events__liquidity_adds_sql(midgard_rows('stake_events', new_rows)) %}
+{%- set withdrawals = events__liquidity_withdrawals_sql(midgard_rows('withdraw_events', new_rows)) %}
 
 with actions as (
     select

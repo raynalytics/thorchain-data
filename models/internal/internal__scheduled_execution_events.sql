@@ -22,6 +22,7 @@ cross join lateral (
 ) as attrs
 where msgs.msg_type = 'scheduled_execution'
     and events.event->>'type' in ('reserve', 'limit_swap', 'bond')
+    and msgs.block_timestamp <= {{ run_end_ns() }}
 {%- if is_incremental() %}
     and msgs.block_timestamp > (select coalesce(max(block_timestamp), 0) from {{ this }})
 {%- endif %}

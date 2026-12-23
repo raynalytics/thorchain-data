@@ -8,10 +8,7 @@
 {%- set asgard = 'thor1g98cy3n9mmjrpn0sxmn63lztelera37n8n67c0' %}
 {%- set collector = 'thor1dl7un46w7l7f3ewrnrm6nq58nerjtp0dradjtd' %}
 
-{#- Payments are read up to the last block of core.swap_legs, which this run's swap legs and affiliate
-    fees both cover: Midgard keeps indexing while dbt runs, and a payment found before its swap or fee
-    is built would be skipped for good. -#}
-{%- set upper_block = scalar('select coalesce(max(block_height), -1) from ' ~ ref('core__swap_legs')) %}
+{%- set upper_block = run_end_block() %}
 {%- set upper_ns = block_timestamp_ns(upper_block) %}
 {%- if is_incremental() %}
 {%- set last_block = high_water_block() %}

@@ -76,6 +76,7 @@ end_of_day_status as (
     from (
         select pool, (block_time at time zone 'UTC')::date as day, status, event_id
         from {{ ref('events__pool_status_changes') }}
+        where block_height <= {{ run_end_block() }}
     ) as changes
     inner join pool_starts
         on pool_starts.pool = changes.pool
@@ -92,6 +93,7 @@ end_of_day_providers as (
     inner join pool_starts
         on pool_starts.pool = counts.pool
         and counts.block_timestamp >= {{ day_start_ns('pool_starts.start_day') }}
+        and counts.block_timestamp <= {{ run_end_ns() }}
     order by counts.pool, (to_timestamp(counts.block_timestamp / 1e9) at time zone 'UTC')::date, counts.block_timestamp desc
 ),
 
@@ -174,7 +176,7 @@ pool_rewards as (
         'rewards_event_entries', 'block_timestamp >= ' ~ day_start_ns("date '" ~ start_day ~ "'")
     )) }}) as rewards
     {%- else %}
-    from {{ ref('events__pool_rewards') }} as rewards
+    from ({{ events__pool_rewards_sql(midgard_rows('rewards_event_entries')) }}) as rewards
     {%- endif %}
     left join {{ ref('core__rune_price') }} as prices
         on prices.block_height = rewards.block_height

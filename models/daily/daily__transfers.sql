@@ -10,7 +10,7 @@
 ) }}
 
 {%- if is_incremental() %}
-{%- set start_day = scalar('select max(day) from ' ~ this) %}
+{%- set start_day = last_day_held() %}
 {%- endif %}
 
 -- Transfers summed per UTC day, sender, recipient and asset: about 100,000 rows a month for some 25
@@ -28,7 +28,8 @@ select
     {{ units('sum(amount_e8)') }} as amount,
     sum(amount_e8) as amount_e8
 from {{ source('midgard', 'transfer_events') }}
+where block_timestamp <= {{ run_end_ns() }}
 {%- if is_incremental() %}
-where block_timestamp >= {{ day_start_ns("date '" ~ start_day ~ "'") }}
+    and block_timestamp >= {{ day_start_ns("date '" ~ start_day ~ "'") }}
 {%- endif %}
 group by 1, 2, 3, 4, 5
