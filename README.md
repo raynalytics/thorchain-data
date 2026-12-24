@@ -117,7 +117,13 @@ The service is shared:
 - Idle connections close after 10 minutes, and idle inside a transaction after 1 minute.
 - 16 MB of working memory, 2 GB of temporary files and no parallel workers per query: aggregate in the
   `daily` tables where you can. A query that uses more than 4 GB of memory is ended.
-- **Downloads: 50 requests per second per address**, with bursts of up to 20,000. Beyond that the server
+- **4 Parquet downloads at a time per address.** A fifth is refused with error 503 (Service Unavailable): wait
+  until one has finished and try again. To download fewer files at once:
+  - your own Python code: at most 4 workers, for example `ThreadPoolExecutor(max_workers=4)`;
+  - DuckDB: `set threads = 4`, and in DuckDB 2 also `set async_threads = 0`;
+  - Polars: no setting keeps it to 4, but it tries refused files again by itself. For large tables, download
+    the files first, 4 at a time.
+- **50 download requests per second per address**, with bursts of up to 20,000. Beyond that the server
   answers 429: wait a little and try again. Reading a year of one table with DuckDB takes about 730 requests.
 - Connections are pooled per transaction, so `SET` lasts only for the transaction: use `SET LOCAL` inside
   `begin; … commit;`.
@@ -196,6 +202,10 @@ duckdb.sql(f"""
     order by day
 """).show()
 ```
+
+The files of the `daily` tables are small, so this stays within the limit of 4 downloads at a time. Larger tables,
+such as `core.swaps`, need `duckdb.sql("set threads = 4")` first, and in DuckDB 2 also
+`duckdb.sql("set async_threads = 0")` (see [Limits](#limits)).
 
 With **pandas** (`pip install pandas pyarrow`; pandas needs pyarrow to read Parquet):
 
